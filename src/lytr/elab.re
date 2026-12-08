@@ -201,6 +201,68 @@ and elab_demo_tele_span(t : Language.abstract_span) : (Option.t(surface_demo_tel
     }
 }
 
+and elab_demo_subst_entry(t : Language.abstract_term) : (Option.t(surface_demo_subst => surface_demo_subst), list(error)) = {
+    switch(t) {
+    | Parens(_, t) => elab_demo_subst_entry_span(t);
+    | Infix(Assign, r, t1, _, _, t2) => 
+        let* t1' = elab_subst_entry_lhs(t1);
+        let* t2' = elab_term(t2);
+        switch(t1') {
+        | None => (None, [])
+        | Some((z, args)) => (Some(ds => ConsSurfaceDemoS(r, ds, z, args, t2')), [])
+        }
+    | _ => 
+        let* d = elab_demo(t);
+        (Some(ds => ConsSurfaceDemoD(ds, d)), [])
+    }
+}
+
+and elab_demo_subst_entry_span(t : Language.abstract_span) : (Option.t(surface_demo_subst => surface_demo_subst), list(error))  = {
+    switch(t) {
+    | Empty(_, r) => (None, [err("Missing term", r)])
+    | Single(_, t, _, _) => elab_demo_subst_entry(t)
+    | Multiple([], _, _) => failwith("impossible")
+    | Multiple([t,..._], _, r) => 
+        let* t' = elab_demo_subst_entry(t);
+        (t', [err("Multiple terms", r)])
+    }
+}
+
+and elab_demo_subst(t : Language.abstract_term) : (Option.t(surface_demo_subst), list(error)) = {
+    switch(t) {
+    | Parens(_, t) => elab_demo_subst_span(t);
+    | Commas(_, first, _, middle, _, last) => 
+        let middles = List.map(elab_demo_subst_entry_span, middle);
+        let (first', first_errors) = elab_demo_subst_entry(first);
+        let (last', last_errors) = elab_demo_subst_entry(last);
+        let middle_terms = List.map(fst, middles);
+        let middle_errors = List.concat_map(snd, middles);
+        let folder(a, f) = switch(f) {
+            | None => a 
+            | Some(f) => f(a)
+        }
+        let dte = List.fold_left(folder, EmptySurfaceDemoSubst, [first'] @  middle_terms @ [last']);
+        (Some(dte), first_errors @ middle_errors @ last_errors)
+    | _ => 
+        let* x' = elab_demo_subst_entry(t);
+        switch(x') {
+        | None => (None, [])
+        | Some(t') => (Some(t'(EmptySurfaceDemoSubst)), [])
+        }
+    }
+}
+
+and elab_demo_subst_span(t : Language.abstract_span) : (Option.t(surface_demo_subst), list(error)) = {
+    switch(t) {
+    | Empty(_, r) => (None, [err("Missing term", r)])
+    | Single(_, t, _, _) => elab_demo_subst(t)
+    | Multiple([], _, _) => failwith("impossible")
+    | Multiple([t,..._], _, r) => 
+        let* t' = elab_demo_subst(t);
+        (t', [err("Multiple terms", r)])
+    }
+}
+
 and elab_demo(t : Language.abstract_term) : (demo, list(error)) = {
     switch(t) {
     | Atom(Hole, r) => (Hole(r), [])
@@ -223,6 +285,14 @@ and elab_demo(t : Language.abstract_term) : (demo, list(error)) = {
         switch(dte') {
         | None => (d', [])
         | Some(dte'') => (Given(r, dte'', d'), [])
+        }
+    | Atom(Ident(z), r) => (Primitive(r, Hyp(Name(z))), [])
+    | Ap(r, d, _, s) => 
+        let* d' = elab_demo(d);
+        let* s' = elab_demo_subst(s);
+        switch(s') {
+        | None => (d', [])
+        | Some(s'') => (Use(r, d', s''), [])
         }
     | _ => (Nonsense(whole_range(t)), [err("Invalid demonstration", whole_range(t))])
     // | Atom(Ident(x), r) => (HypProp(r, Name(x), Obvious(r)), [])
@@ -368,14 +438,14 @@ let rec elab_program(t : Language.abstract_term) : (surface_program, list(error)
         let* demo' =  elab_demo_span(demo);
         let* p' =  elab_program(p);
         (SurfaceConstruct(r, es == [], sg', demo', p'), es)
-    | Prove(r, Single(_, Infix(Colon, _, Atom(Ident(z), _), _, _, t), _, _), demo, _, p) => 
+    | Prove(r, Single(_, Infix(Semicolon, _, Atom(Ident(z), _), _, _, t), _, _), demo, _, p) => 
         let (t', es) = elab_term(t);
         let* demo' =  elab_demo_span(demo);
         let* p' =  elab_program(p);
         (SurfaceProve(r, es == [], Name(z), t', demo', p'), es)
     | Prove(r, _, _, _, p) => 
         let* p' =  elab_program(p);
-        (p', [{range: r, message: "prove must be of the form x : P"}])
+        (p', [{range: r, message: "prove must be of the form x ; P"}])
     | _ => (SurfaceEmpty, [err("Invalid program", whole_range(t))])
     }
 }

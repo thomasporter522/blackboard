@@ -42,7 +42,7 @@ let semicolon_prec = (11, 10)
 let in_prec = (20, 21)
 let arrow_prec = (11, 10)
 let ap_prec = (20, 21)
-let comma_prec = (5, 5)
+let comma_prec = (5, 6)
 
 let rec prec_string_of_term(lp: int, rp : int, c : ctx, outer_a : tm) : string = {
     switch(outer_a) {

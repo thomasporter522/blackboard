@@ -31,8 +31,19 @@ given h ;
   andi ; (p1 p2 : prop) -> p1 -> p2 -> and p1 p2,
   ande ; (p1 p2 : prop) -> and p1 p2 -> (M : prop) -> (p1 -> p2 -> M) -> M
   ) -> M.
-?
-end 
+h (and p1 p2 := (M : prop) -> (p1 -> p2 -> M) -> M, 
+given (p1 : prop, p2 : prop).
+given h1 ; p1.
+given h2 ; p2.
+given M : prop.
+given h3 ; p1 -> p2 -> M.
+h3 h1 h2
+, 
+given (p1 : prop, p2 : prop).
+given h ; (M : prop) -> (p1 -> p2 -> M) -> M.
+h
+)
+end
 ?
 `
 
@@ -113,21 +124,21 @@ function decorateDelims(state : EditorState) {
   function decorateDelim(x : number[]) {
     return Decoration.mark({class: "delimiter"}).range(x[0], x[1])
   };
-  return Decoration.set(state.field(parseInfoField).delimiters.map(decorateDelim))
+  return Decoration.set(state.field(parseInfoField).delimiters.map(decorateDelim), true)
 }
 
 function decorateVictories(state : EditorState) {
   function decorateVictory(x : number[]) {
     return Decoration.mark({class: "victory"}).range(x[0], x[1])
   };
-  return Decoration.set(state.field(parseInfoField).victories.map(decorateVictory))
+  return Decoration.set(state.field(parseInfoField).victories.map(decorateVictory), true)
 }
 
 function decorateInteractions(state : EditorState) {
   function decorateInteraction(x : goal) {
     return Decoration.mark({class: "interaction"}).range(x.range[0], x.range[1])
   };
-  return Decoration.set(state.field(parseInfoField).goals.filter(x => x.range[0] < x.range[1]).map(decorateInteraction))
+  return Decoration.set(state.field(parseInfoField).goals.filter(x => x.range[0] < x.range[1]).map(decorateInteraction), true)
 }
 
 function decorateLocks(state : EditorState) {

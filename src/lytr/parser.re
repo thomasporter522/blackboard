@@ -428,13 +428,19 @@ module Parser = (G : Grammar) => {
         }
     }
 
-    let rec scan_for_match(s : matching_stack, middle : list(partial_meld), t : token) : Option.t((matching_stack, list(error), list(string))) = switch(s) {
+    let can_end_form(pm : partial_match) : bool = switch(G.finalize_form_state(form_state_of_match(pm))) { 
+        | Failure(_) => false 
+        | Success(_) => true
+    }
+
+    let rec scan_for_match(s : matching_stack, middle : list(partial_meld), t : token, can_start_form : bool) : Option.t((matching_stack, list(error), list(string))) = switch(s) {
         | Empty => None
         | Snoc(s', PartialMatch(pm)) => switch(attempt_match(pm, middle, t)) {
             | Some((pm', es, cs)) => Some((Snoc(s', PartialMatch(pm')), es, cs))
-            | None => scan_for_match(s', [PartialMatch(pm), ...middle], t)
+            | None when !can_start_form || can_end_form(pm) => scan_for_match(s', [PartialMatch(pm), ...middle], t, can_start_form)
+            | None => None
         }
-        | Snoc(s', Secondary(sh)) => scan_for_match(s', [Secondary(sh), ...middle], t)
+        | Snoc(s', Secondary(sh)) => scan_for_match(s', [Secondary(sh), ...middle], t, can_start_form)
     }
 
     let matching_step(s : matching_state, t : token) : matching_state = {
@@ -443,11 +449,13 @@ module Parser = (G : Grammar) => {
         | Whitespace => {...s, stack: Snoc(s.stack, Secondary(Whitespace(t)))}
         | Rune => {...s, stack: Snoc(s.stack, Secondary(Rune(t)))}
         | Identifier 
-        | Delimiter => 
-            switch(scan_for_match(s.stack, [], t)) {
+        | Delimiter =>
+            let initial_form_state = G.initial_form_state(t);
+            let can_start_form = Option.is_some(initial_form_state);
+            switch(scan_for_match(s.stack, [], t, can_start_form)) {
             | Some((s', rs, cs)) => 
                 {stack: s', errors: s.errors @ rs, completions : s.completions @ cs}
-            | None => switch(G.initial_form_state(t)) {
+            | None => switch(initial_form_state) {
                 | Some(ms) => {...s, stack: Snoc(s.stack, PartialMatch(Head(t, ms)))}
                 | None => {...s, stack: Snoc(s.stack, Secondary(Shard(t))), errors: [{range: t.range, kind:UnmatchedDelimiter}, ...s.errors]}
                 }

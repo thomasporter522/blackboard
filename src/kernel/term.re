@@ -224,11 +224,34 @@ let rec index_of_name(c : ctx, z : name) : result(term_index, error) = {
     }
 }
 
+let rec hyp_index_of_name_tele(te : tele, z : name) : result(int, error) = {
+    switch(te) {
+    | ConsP(_, z', _) when z' == z => Ok(0)
+    | ConsP(te', _, _) => 
+        let* i = hyp_index_of_name_tele(te', z);
+        Ok(i+1)
+    | ConsT(te', _, _, _) => hyp_index_of_name_tele(te', z)
+    | _ => Error("Unrecognized name")
+    }
+}
+
+let rec hyp_index_of_name(c : ctx, z : name) : result(hyp_index, error) = {
+    switch(c) {
+    | Cons(c', te) => 
+        switch(hyp_index_of_name_tele(te, z)) {
+        | Ok(y) => Ok(HypIndex(0, y))
+        | Error(_) => 
+            let* HypIndex(x, y) = hyp_index_of_name(c', z);
+            Ok(HypIndex(x+1, y))
+        }
+    | _ => Error("Unrecognized name")
+    }
+}
+
 let rec lookup_index_prop_tele(te : tele, y : int) : result(tm, error) = switch(te) {
     | ConsP(_, _, p) when y == 0 => Ok(p)
-    | ConsT(_) when y == 0 => Error("Wrong kind")
     | ConsP(te', _, _) when y > 0 => lookup_index_prop_tele(te', y-1)
-    | ConsT(te', _, _, _) when y > 0 => lookup_index_prop_tele(te', y-1)
+    | ConsT(te', _, _, _) => lookup_index_prop_tele(te', y)
     | _ => Error("Out of bounds")
     }
 

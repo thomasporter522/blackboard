@@ -33,6 +33,11 @@ and surface_demo_tele =
     | ConsSurfaceDemoP(surface_demo_tele, name, surface_tm, demo)
     | ConsSurfaceDemoT(surface_demo_tele, name, list(surface_tele_entry), surface_tm, demo)
 
+and surface_demo_subst = 
+    | EmptySurfaceDemoSubst
+    | ConsSurfaceDemoD(surface_demo_subst, demo)
+    | ConsSurfaceDemoS(range, surface_demo_subst, name, subst_args, surface_tm)
+
 and demo = 
     | Hole(range)
     | Primitive(range, primitive)
@@ -41,6 +46,7 @@ and demo =
     | Claim(range, name, surface_tm, demo, demo)
     | Suffices(range, name, surface_tm, demo, demo)
     | Obvious(range)
+    | Use(range, demo, surface_demo_subst)
     | Tactic(range, tactic, list(demo))
     | Nonsense(range)
 
@@ -213,6 +219,7 @@ let rec range_of_demo(d : _) : range = switch(d) {
     | Given(r, _, _)
     | Claim(r, _, _, _, _)
     | Suffices(r, _, _, _, _)
+    | Use(r, _, _)
     | Obvious(r)
     | Tactic(r, _, _)
     | Nonsense(r)  => r
@@ -222,29 +229,73 @@ let rec range_of_demo(d : _) : range = switch(d) {
         (a, b)
 }
 
-// // infers the type proven by a demo in a context
-// let rec infer_proven_ty(c : ctx, d : demo) : result(tm, ranged_error) = switch(d) {
-//     | HypProp(r, x, d) => Result.bind(arrange(index_of_name(c, x), r), n => infer_proven_ty(c, ElabHypProp(r, n, d)))
-//     | ElabHypProp(r, n, _) => arrange(lookup_index(c, n), r)
-//     | At(r, d1, a, d2) => {
-//         let (elab_a, _) = tm_of_surface(c, a);
-//         infer_proven_ty(c, ElabAt(r, d1, elab_a, d2))
-//     }
-//     | ElabAt(r, d, a, _) => {
-//         Result.bind(infer_proven_ty(c, d), inferred_ty => switch(inferred_ty) {
-//         | Arrow(_, _, _, ty_b) => Ok(subst(a, ty_b))
-//         | _ => Error(err("ap of non-arrow", r))
-//         })
-//     }
-//     | Use(r, d1, _) => {
-//         let* d1_proves = infer_proven_ty(c, d1);
-//         switch(d1_proves) {
-//         | Arrow(_, _, _, ty_b) => arrange(invert_wk(ty_b), r)
-//         | _ => Error(err("use of non-arrow or non-simple arrow", r))
-//         }
-//     }
-//     | _ => Error(err("cannot infer what it proves", range_of_demo(d))) // todo: make this message better
-// }
+let rec split_demo_tele(c : ctx, dte : demo_tele) : (tele, list(demo)) = switch(dte) {
+    | EmptyDemoTele => (EmptyTele, [])
+    | ConsDemoP(dte', z, p, d) => 
+        let (te', ds) = split_demo_tele(c, dte');
+        (ConsP(te', z, p), ds @ [d])
+    | ConsDemoT(dte', z, args, t, d) => 
+        let (te', ds) = split_demo_tele(c, dte');
+        (ConsT(te', z, args, t), ds @ [d])
+};
+
+let rec split_demo_subst(c : ctx, dsub : surface_demo_subst) : ((subst, list(demo)), list(ranged_error)) = {
+    switch(dsub) {
+    | EmptySurfaceDemoSubst => ((EmptySubst, []), [])
+    | ConsSurfaceDemoD(dsub', d) => 
+        let** (sub, ds) = split_demo_subst(c, dsub');
+        ((sub, ds @ [d]), [])
+    | ConsSurfaceDemoS(r, dsub', z, args, p) =>
+        let** (sub, ds) = split_demo_subst(c, dsub');
+        let** p' = Elab.tm_of_surface(Cons(c, tele_of_subst_args(args)), p);
+        ((ConsSubst(sub, z, args, p'), ds @ [Obvious(r)]), [])
+    }
+};
+
+let rec infer_proven_primitive(c : ctx, r : range, p : primitive) : result(tm, ranged_error) = switch(p) {
+    | Hyp(z) => 
+        let* i = arrange(hyp_index_of_name(c, z), r);
+        infer_proven_primitive(c, r, ElabHyp(i))
+    | ElabHyp(i) => arrange(lookup_index_prop(c, i), r)
+    | _ => Error(err("cannot infer what it proves", r)) // todo: make this message better
+}
+
+
+// infers the type proven by a demo in a context
+let rec infer_proven(c : ctx, d : demo) : result(tm, ranged_error) = {
+    let idk = Error(err("cannot infer what it proves", range_of_demo(d))); // todo: make this message better
+    switch(d) {
+    | Primitive(r, p) => infer_proven_primitive(c, r, p)
+    | Use(_, d, dsub) => 
+        let* p = infer_proven(c, d);
+        switch(p) {
+        | Arrow(_, p) => 
+            let ((su, _), _) = split_demo_subst(c, dsub);
+            Ok(sub(su, p))
+        | _ => idk
+        }
+    // | HypProp(r, x, d) => Result.bind(arrange(index_of_name(c, x), r), n => infer_proven_ty(c, ElabHypProp(r, n, d)))
+    // | ElabHypProp(r, n, _) => arrange(lookup_index(c, n), r)
+    // | At(r, d1, a, d2) => {
+    //     let (elab_a, _) = tm_of_surface(c, a);
+    //     infer_proven_ty(c, ElabAt(r, d1, elab_a, d2))
+    // }
+    // | ElabAt(r, d, a, _) => {
+    //     Result.bind(infer_proven_ty(c, d), inferred_ty => switch(inferred_ty) {
+    //     | Arrow(_, _, _, ty_b) => Ok(subst(a, ty_b))
+    //     | _ => Error(err("ap of non-arrow", r))
+    //     })
+    // }
+    // | Use(r, d1, _) => {
+    //     let* d1_proves = infer_proven_ty(c, d1);
+    //     switch(d1_proves) {
+    //     | Arrow(_, _, _, ty_b) => arrange(invert_wk(ty_b), r)
+    //     | _ => Error(err("use of non-arrow or non-simple arrow", r))
+    //     }
+    // }
+    | _ => idk
+    }
+}
 
 // // infers the type of a term in a context
 // let rec infer_typ(c : ctx, a : tm) : result(tm, error) = switch(a) {
@@ -641,10 +692,13 @@ let rec check_primitive(s, r, p) = switch(p) {
     | ArrowIntro(d) => 
         let-& s = (s, arrange(arrow_introduction(s), r));
         check_demo(s, d)
+    | Hyp(z) =>
+        let-& i = (s, arrange(hyp_index_of_name(goal_ctx(s), z), r));
+        pure(s, hyp(s, i), r);
     | _ => failwith("Todo")
 }
 
-and given(s : t, r, dte : surface_demo_tele, d) = {
+and given(s : t, r, dte : surface_demo_tele, d) : demo_result = {
     let (c, goal) = goal_tuple(s);
     let rec names_of_demo_tele(dte : surface_demo_tele) : tele = switch(dte) {
     | EmptySurfaceDemoTele => EmptyTele
@@ -665,26 +719,9 @@ and given(s : t, r, dte : surface_demo_tele, d) = {
     };
     let cte = names_of_demo_tele(dte);
     let-** dte' = demo_tele_of_surface(Cons(c, cte), dte);
-    let rec teles_aligned(te, dte) = switch(te, dte) {
-        | (EmptyTele, EmptyDemoTele) => Some([])
-        | (ConsP(te', _, p), ConsDemoP(dte', _, p', d)) when equiv(p, p') => 
-            Option.bind(teles_aligned(te', dte'), ds => Some(ds @ [d]))
-        | (ConsT(te', _, args1, t), ConsDemoT(dte', _, args2, t', d)) when equiv_tele(args1, args2) && equiv(t, t') =>
-            Option.bind(teles_aligned(te', dte'), ds => Some(ds @ [d]))
-        | _ => None
-    };
-    let rec separate_demo_tele(dte : demo_tele) : (tele, list(demo)) = switch(dte) {
-        | EmptyDemoTele => (EmptyTele, [])
-        | ConsDemoP(dte', z, p, d) => 
-            let (te', ds) = separate_demo_tele(dte');
-            (ConsP(te', z, p), ds @ [d])
-        | ConsDemoT(dte', z, args, t, d) => 
-            let (te', ds) = separate_demo_tele(dte');
-            (ConsT(te', z, args, t), ds @ [d])
-    };
     switch(goal) {
     | Arrow(te, _) => {
-        let (te', ds) = separate_demo_tele(dte');
+        let (te', ds) = split_demo_tele(c, dte');
         if(!equiv_tele(te, te')) { 
             skip_and_error(s, err("wrong givens", r)) 
         } else {
@@ -694,6 +731,23 @@ and given(s : t, r, dte : surface_demo_tele, d) = {
     }
     | _ => skip_and_error(s, err("can only use given on arrow goal", r))
     }
+}
+
+and use(s : t, r : range, d : demo, dsub: surface_demo_subst) : (t, report) = {
+    let (c, _) = goal_tuple(s);
+    let-& used_statement = (s, infer_proven(c, d));
+    switch(used_statement) {
+    | Arrow(te, p) =>  
+        let-** (sub', ds) = split_demo_subst(c, dsub);
+        let-& s = (s, arrange(arrow_elimination(s, te, p, sub'), r));
+        check_demo(s, seqs([d,...ds]))
+    | _ => skip_and_error(s, err("can only use an arrow statement", r))
+    }
+}
+
+and obvious(s : t, r : range) : demo_result = {
+    let s' = Result.get_ok(skip(s));
+    (s', mk_report([(Result.get_ok(focused(s)), r)], []))
 }
 
 // precondition: the [s.focused] is nonempty
@@ -718,9 +772,8 @@ and check_demo(s : t, d : demo) : (t, report) =
         | Suffices(_) => 
             let s' = Result.get_ok(skip(s));
             (s', mk_report([(j, (0, 1))], []))
-        | Obvious(_) => 
-            let s' = Result.get_ok(skip(s));
-            (s', mk_report([(j, (0, 1))], []))
+        | Use(r, d, subst) => use(s, r, d, subst)
+        | Obvious(r) => obvious(s, r)
         | Tactic(_) => 
             let s' = Result.get_ok(skip(s));
             (s', mk_report([(j, (0, 1))], []))

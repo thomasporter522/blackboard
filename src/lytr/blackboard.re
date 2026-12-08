@@ -160,7 +160,7 @@ module BlackboardLanguage : Language = {
         atom_form("check", Check),
         ("11_:_10", (_c => (Ident, [], Term), infix_of(Colon))),
         ("11_;_10", (_c => (Ident, [], Term), infix_of(Semicolon))),
-        ("20_:=_21", (_c => (Term, [], Term), infix_of(Assign))),
+        ("11_:=_10", (_c => (Term, [], Term), infix_of(Assign))),
         ("20_::_21", (_c => (Term, [], Term), infix_of(In))),
         ("11_->_10", (_c => (Domain, [], Term), infix_of(Arrow))),
         // ("11_=>_10", (_c => (Domain, [], Term), infix_of(Lambda))),
@@ -229,7 +229,7 @@ module BlackboardLanguage : Language = {
             })),
         ];
     let repeater_form_summaries = 
-        [("5_,_5", (_c => Domain, 
+        [("5_,_6", (_c => Domain, 
             (_, first, middle, last, _) => {
                 let (c1, ss1) = Option.get(first);
                 let (ss2, c2) = Option.get(last);
