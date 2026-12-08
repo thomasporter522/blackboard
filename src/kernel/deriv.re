@@ -23,7 +23,7 @@ module PartialDerivation : {
     let prop_formation : t => result(t, error);
     let typ_formation : t => result(t, error);    
     let arrow_formation : t => result(t, error);
-    let arrow_introduction : t => result(t, error);
+    let arrow_introduction : (~te' : Option.t(tele)=?, t) => result(t, error);
     let arrow_elimination : (t, tele, tm, subst) => result(t, error);
     let ap_formation : t => result(t, error);
 } = {
@@ -188,10 +188,15 @@ module PartialDerivation : {
         }
     })
 
-    let arrow_introduction (s : t) : result(t, error) = refine(s, j => {
+    let arrow_introduction (~te' : Option.t(tele) = None, s : t) : result(t, error) = refine(s, j => {
         let J(c, ty) = j;
         switch(ty) {
-        | Arrow(te, p) => Ok(valid_tele(Cons(c, te), te) @ [J(Cons(c, te), p)])
+        | Arrow(te, p) => 
+            switch(te') {
+            | None => Ok(valid_tele(Cons(c, te), te) @ [J(Cons(c, te), p)])
+            | Some(te') when equiv_tele(te, te') => Ok(valid_tele(Cons(c, te'), te') @ [J(Cons(c, te'), p)])
+            | Some(_) => Error("inequivalent telescope given")
+            }
         | _ => Error("arrow_introduction failure")
         }
     })
