@@ -60,6 +60,12 @@ let rec tele_of_subst_args(args) = switch(args) {
     | ConsSubstArgs(xs, x) => ConsT(tele_of_subst_args(xs), x, EmptyTele, Nonsense)
 };
 
+let rec tele_length(te : tele) : int = switch(te) {
+    | EmptyTele => 0 
+    | ConsP(te, _, _)
+    | ConsT(te, _, _, _) => 1 + tele_length(te)
+}
+
 let rec equiv(a1 : tm, a2 : tm) : bool = {
     switch(a1, a2) {
     | (Prop, Prop) => true 

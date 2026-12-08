@@ -1,6 +1,7 @@
 open Kernel.Term
 open Kernel.Deriv.PartialDerivation
 open Kernel.Deriv
+open Kernel.Print
 
 let probe(s: t) = print_endline("CTX:\n" ++ string_of_goal_ctx(s) ++ "\nGOAL:\n" ++ string_of_goal_type(s));
 let probes(s: t) = print_endline("CTX:\n" ++ string_of_goal_ctx(s) ++ "\nGOAL:\n" ++ string_of_goal_types(s));
@@ -297,45 +298,20 @@ let rec infer_proven(c : ctx, d : demo) : result(tm, ranged_error) = {
     }
 }
 
-// // infers the type of a term in a context
-// let rec infer_typ(c : ctx, a : tm) : result(tm, error) = switch(a) {
-//     | Prop => Ok(Typ)
-//     | Typ => Ok(Typ)
-//     | In(_) => Ok(Prop)
-//     | Arrow(_, x, ty1, ty2) => 
-//         let* ty2_typ = infer_typ(Cons(c, x, ty1), ty2);
-//         Ok(ty2_typ)
-//     | Lam(x, ty, b) => 
-//         let* ty_body = infer_typ(Cons(c, x, ty), b);
-//         Ok(Arrow(Weak, x, ty, ty_body))
-//     // | Unlam(_, f) => switch(c) {
-//     //     | Empty => Error("Unlambda has no type in the empty context")
-//     //     | Cons(c', _, _) => switch(infer_typ(c', f)) {
-//     //         | Ok(Arrow(_, _, ty_b)) => Ok(ty_b)
-//     //         | Ok(_) => Error("Unlambda body does not have arrow type")
-//     //         | Error(e) => Error(e)
-//     //         }   
-//     //     }
-//     | Var(x) => lookup_index(c, x)
-//     | Ap(a1, a2) => switch(infer_typ(c, a1)) {
-//         | Ok(ty) => 
-//             switch(headnormalize(ty)) {
-//             | Arrow(_, _, _, ty2) => Ok(subst(a2, ty2))
-//             | _ =>  Error("Applied term does not have arrow type")
-//             }
-//         | Error(e) => Error(e)
-//     }
-//     | Unguard(a) => switch(infer_typ(c, a)) {
-//         | Ok(ty) => 
-//             switch(headnormalize(ty)) {
-//             | Arrow(_, _, _, ty2) => invert_wk(ty2)
-//             | _ => Error("Unguarded term does not have arrow type")
-//             }
-//         | Error(e) => Error(e)
-//     }
-//     | FreeVar(_) => Error("Inferring from free var")
-//     | Nonsense => Error("Inferring from nonsense")
-// }
+// infers the type of a term in a context
+let rec infer_typ(c : ctx, a : tm) : result(tm, error) = switch(a) {
+    | Prop => Ok(Typ)
+    | Typ => Ok(Typ)
+    | In(_) => Ok(Prop)
+    | Arrow(te, t) => 
+        let* i = infer_typ(Cons(c, te), t);
+        Ok(i)
+    | Ap(x, su) => 
+        let* (_, t) = lookup_index_term(c, x);
+        Ok(sub(su, t))
+    | Meta(_) => Error("Inferring from meta")
+    | Nonsense => Error("Inferring from nonsense")
+}
 
 // // if the focus of [s] is c, x : A |- T, refines to goal c |- T' where wk(T') = T
 // let weaken_goal(s : t) : result(t, error) = {
@@ -694,7 +670,8 @@ let rec check_primitive(s, r, p) = switch(p) {
         check_demo(s, d)
     | Hyp(z) =>
         let-& i = (s, arrange(hyp_index_of_name(goal_ctx(s), z), r));
-        pure(s, hyp(s, i), r);
+        check_primitive(s, r, ElabHyp(i));
+    | ElabHyp(i) => pure(s, hyp(s, i), r);
     | _ => failwith("Todo")
 }
 
@@ -733,7 +710,7 @@ and given(s : t, r, dte : surface_demo_tele, d) : demo_result = {
     }
 }
 
-and use(s : t, r : range, d : demo, dsub: surface_demo_subst) : (t, report) = {
+and use(s : t, r : range, d : demo, dsub: surface_demo_subst) : demo_result = {
     let (c, _) = goal_tuple(s);
     let-& used_statement = (s, infer_proven(c, d));
     switch(used_statement) {
@@ -745,15 +722,48 @@ and use(s : t, r : range, d : demo, dsub: surface_demo_subst) : (t, report) = {
     }
 }
 
+and check(s : t, r : range) : demo_result = {
+    let (c, goal) = goal_tuple(s);
+    switch(goal) {
+    | In(Prop, _) => pure(s, prop_formation(s), r);
+    | In(Typ, _) => pure(s, typ_formation(s), r);
+    | In(In(a, _), _) => 
+        let-& a_ty = (s, arrange(infer_typ(c, a), r));
+        let-& s = (s, arrange(in_formation(s, a_ty), r));
+        check_demos(s, [Obvious(r), Obvious(r)])
+    | In(Arrow(te, _), _) => 
+        let rec count_valid_tele(te : tele) = switch(te) {
+            | EmptyTele => 0
+            | ConsP(te1, _, _) => count_valid_tele(te1) + 1
+            | ConsT(te1, _, te2, _) => count_valid_tele(te1) + count_valid_tele(te2) + 1
+        };
+        let-& s = (s, arrange(arrow_formation(s), r));
+        let subgoals = count_valid_tele(te) + 1;
+        check_demos(s, List.init(subgoals, _ => Obvious(r)))
+    | In(Ap(x, _), _) => 
+       let-& s = (s, arrange(ap_formation(s), r));
+       let-& (te, _) = (s, arrange(lookup_index_term(c, x), r));
+       let subgoals = tele_length(te);
+       check_demos(s, List.init(subgoals, _ => Obvious(r)))
+    | In(Meta(_, _), _) => skip_and_error(s, err(string_of_term(c, goal) ++ " too hard to check", r))
+    | In(Nonsense, _) => skip_and_error(s, err(string_of_term(c, goal) ++ " too hard to check", r))
+    | _ => skip_and_error(s, err(string_of_term(c, goal) ++ " is not a membership", r))
+    }
+}
+
 and obvious(s : t, r : range) : demo_result = {
-    let s' = Result.get_ok(skip(s));
-    (s', mk_report([(Result.get_ok(focused(s)), r)], []))
+    check(s, r)
+}
+
+and check_demos(s : t, ds : list(demo)) : demo_result = switch(ds) {
+    | [] => (s, mk_report([], []))
+    | _ => check_demo(s, seqs(ds))
 }
 
 // precondition: the [s.focused] is nonempty
 // invariant: the root of returned PD.t is the same as that of [s]
 // invariant: the focused of returned PD.t is the tail of that of [s]
-and check_demo(s : t, d : demo) : (t, report) =
+and check_demo(s : t, d : demo) : demo_result =
     switch(focused(s)) {
     | Error(_) => (s, mk_report([], [err("No goal to prove", range_of_demo(d))]))
     | Ok(j) => 
