@@ -228,15 +228,15 @@ module BlackboardLanguage : Language = {
                 let r' = (fst(r), fst(r) + String.length("prove"));
                 Prove(r', sg, d, ss, rest)
             })),
-        ("assume_valid$by_end_0", (_c => (Default, [Sig, Default, Demo], Program), 
+        ("assume_end_0", (_c => (Default, [Sig], Program), 
             (_, _, middle, last, r) => {
-                let (sg, d) = switch(middle) {
-                | [sg, _, d] => (sg, d)
+                let sg = switch(middle) {
+                | [sg] => sg                   
                 | _ => failwith("assumption missing args")
                 };
                 let (ss, rest) = Option.get(last);
                 let r' = (fst(r), fst(r) + String.length("assume"));
-                Assume(r', sg, d, ss, rest)
+                Assume(r', sg, ss, rest)
             })),
         ];
     let repeater_form_summaries = 

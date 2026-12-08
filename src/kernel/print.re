@@ -79,6 +79,7 @@ and wrap_tele_p(z, c, p) =
     "(" ++ string_of_tele_p(0, 0, z, c, p) ++ ")"
 
 and string_of_tele_t(lp: int, rp : int, z, te1, c, ty) = {
+    if (String.sub(z, 0, 1) == "%") { "" } else 
     if(lp >= fst(colon_prec) || rp >= snd(colon_prec)) { wrap_tele_t(z, te1, c, ty) } else
     z ++ (te1 == EmptyTele ? "" : " ") ++ string_of_tele(snd(ap_prec), fst(colon_prec), Cons(c, te1), te1) ++ " : " ++ prec_string_of_term(snd(colon_prec), rp, Cons(c, te1), ty)
 }

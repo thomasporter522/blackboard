@@ -4,13 +4,13 @@ open Elab
 
 type surface_program = 
     | SurfaceEmpty 
-    | SurfaceAssume(range, bool, list(surface_tele_entry), demo, surface_program)
+    | SurfaceAssume(range, bool, surface_demo_tele, surface_program)
     | SurfaceConstruct(range, bool, list(surface_tele_entry), demo, surface_program)
     | SurfaceProve(range, bool, name, surface_tm, demo, surface_program)
 
 type program = 
     | Empty 
-    | Assume(range, bool, ctx, tm, demo, program)
+    | Assume(range, bool, ctx, tele, list(demo), program)
     | Construct(range, bool, ctx, tm, demo, program)
     | Prove(range, bool, ctx, tm, demo, program)
 
@@ -29,7 +29,9 @@ type program_check_report = list(report);
 let rec check_program (p : program) : program_check_report = {
     switch(p) {
     | Empty => []
-    | Assume(r, tidy, c, ty, d, p) => [check_demo_root(J(c, In(ty, Prop)), d, r, tidy),... check_program(p)]
+    | Assume(r, tidy, c, te, ds, p) =>
+        let goal = In(Arrow(ConsT(EmptyTele, Name("%M"), EmptyTele, Prop), Arrow(wkn_tele(1, te), var(1,0))), Prop);
+        [check_demo_root(J(c, goal), seqs([Primitive(r, ArrowForm([Obvious(r), Primitive(r, ArrowForm(ds))])), Obvious(r)]), r, tidy),... check_program(p)]
     | Construct(r, tidy, c, ty, d, p) => [check_demo_root(J(c, ty), d, r, tidy),... check_program(p)]
     | Prove(r, tidy, c, ty, d, p) => [check_demo_root(J(c, ty), d, r, tidy),... check_program(p)]
     }
@@ -44,11 +46,11 @@ let goal_of_surface_signature(c : ctx, te : list(surface_tele_entry)) : tm = {
 
 let rec program_of_surface (c : ctx, p : surface_program) : (program, list(ranged_error)) = switch(p) {
     | SurfaceEmpty => (Empty, [])
-    | SurfaceAssume(r, tidy, te, d, p) =>
-        let goal = goal_of_surface_signature(c, te);
-        let** te' = contained_tele_of_surface(c, te);
+    | SurfaceAssume(r, tidy, te, p) =>
+        let** dte' = contained_demo_tele_of_surface(c, te);
+        let (te', ds) = split_demo_tele(c, dte');
         let** p' = program_of_surface(Cons(c, te'), p);
-        (Assume(r, tidy, c, goal, d, p'), [])
+        (Assume(r, tidy, c, te', ds, p'), [])
     | SurfaceConstruct(r, tidy, te, d, p) => 
         let goal = goal_of_surface_signature(c, te);
         let** te' = contained_tele_of_surface(c, te);

@@ -459,11 +459,13 @@ let rec elab_program(t : Language.abstract_term) : (surface_program, list(error)
     | Parens(_, t) => elab(t);
     | Atom(Hole, _) 
     | Atom(Interaction, _) => (SurfaceEmpty, [])
-    | Assume(r, sg, demo, _, p) => 
-        let (sg', es) = elab_telescope_span(sg);
-        let* demo' =  elab_demo_span(demo);
+    | Assume(r, sg, _, p) => 
+        let (sg', es) = elab_demo_tele_span(sg);
         let* p' =  elab_program(p);
-        (SurfaceAssume(r, es == [], sg', demo', p'), es)
+        switch(sg') {
+        | None => (p', es)
+        | Some(sg'') => (SurfaceAssume(r, es == [], sg'', p'), es) 
+        }
     | Construct(r, sg, demo, _, p) => 
         let (sg', es) = elab_telescope_span(sg);
         let* demo' =  elab_demo_span(demo);
