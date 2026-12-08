@@ -31,7 +31,7 @@ type primitive =
 and surface_demo_tele = 
     | EmptySurfaceDemoTele
     | ConsSurfaceDemoP(surface_demo_tele, name, surface_tm, demo)
-    | ConsSurfaceDemoT(surface_demo_tele, name, tele, surface_tm, demo)
+    | ConsSurfaceDemoT(surface_demo_tele, name, list(surface_tele_entry), surface_tm, demo)
 
 and demo = 
     | Hole(range)
@@ -667,7 +667,11 @@ and given(s : t, r, dte : surface_demo_tele, d) = {
             let** p' = Elab.tm_of_surface(c, p);
             let** dte' = demo_tele_of_surface(c, dte);
             (ConsDemoP(dte', z, p', d), [])
-        | _ => failwith("todo")
+        | ConsSurfaceDemoT(dte, z, args, t, d) =>
+            let** dte' = demo_tele_of_surface(c, dte);
+            let** args' = Elab.contained_tele_of_surface(c, args);
+            let** t' = Elab.tm_of_surface(Cons(c, args'), t);
+            (ConsDemoT(dte', z, args', t', d), [])
     };
     let cte = names_of_demo_tele(dte);
     let-** dte' = demo_tele_of_surface(Cons(c, cte), dte);

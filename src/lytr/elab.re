@@ -14,6 +14,11 @@ let (let*) (f : ('a, list('b)), b : 'a => ('c, list('b))) : ('c, list('b)) = {
     (c, l1 @ l2)
 }
 
+let consDemoTs (te : surface_demo_tele, zs, args , t, d : demo) : surface_demo_tele = {
+    let f(acc : surface_demo_tele, z) : surface_demo_tele = ConsSurfaceDemoT(acc, z, args, t, d);
+    List.fold_left(f, te, zs)
+}
+
 let elab_id(t : Language.abstract_term) : (Option.t(string), list(error)) = {
     switch(t) {
     | Atom(Hole, r) => (None, [err("Missing name", r)])
@@ -136,12 +141,12 @@ and elab_term_span(t : Language.abstract_span) : (Term.surface_tm, list(error)) 
 and elab_demo_entry(t : Language.abstract_term) : (Option.t(surface_demo_tele => surface_demo_tele), list(error)) = {
     switch(t) {
     | Parens(_, t) => elab_demo_entry_span(t);
-    | Infix(Colon, _, x, _, _, t) => 
+    | Infix(Colon, r, x, _, _, t) => 
         let* x' = elab_entry_lhs(x);
         let* t' = elab_term(t);
         switch(x') {
         | None => (None, [])
-        | Some((zs, args)) => (Some(dte => ConsSurfaceDemoT(dte, zs, args, t', a)), [])
+        | Some((zs, args)) => (Some(dte => consDemoTs(dte, zs, args, t', Obvious(r))), [])
         }
     | Infix(Semicolon, r, Atom(Ident(z), _), _, _, t) => 
         let* t' = elab_term(t);
