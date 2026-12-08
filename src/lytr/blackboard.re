@@ -132,7 +132,7 @@ module BlackboardLanguage : Language = {
         Some(Repeater({left_tip, delim, right_tip, arity, builder}))
     }
 
-    let infix_of( head, _, first, _, last, _) = {
+    let infix_of(head, _, first, _, last, _) = {
         let (c1, ss1) = Option.get(first);
         let (ss2, c2) = Option.get(last);
         let r = (snd(range_of_some_lc(first)), fst(range_of_some_rc(last)));
@@ -166,6 +166,17 @@ module BlackboardLanguage : Language = {
         // ("11_=>_10", (_c => (Domain, [], Term), infix_of(Lambda))),
         ("30_@_31", (_c => (Domain, [], Term), infix_of(At))),
         prefix_form("arrowintro", Demo, ArrowIntro),
+        ("11_:_valid$by_0", (_c => (Ident, [Term, Default], Demo), 
+            (_, first, middle, last, r) => {
+                let (t) = switch(middle) {
+                | [t, _] => t
+                | _ => failwith("missing args")
+                };
+                let (x, ss1) = Option.get(first);
+                let (ss2, d) = Option.get(last);
+                let r' = (fst(r), fst(range_of_some_rc(last)));
+                ColonValid(r', x, ss1, t, ss2, d)
+            })),
         ("given_._0", (_c => (Default, [DemoSig], Demo), 
             (_, _, middle, last, r) => {
                 let ds = switch(middle) {

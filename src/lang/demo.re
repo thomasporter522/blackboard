@@ -32,7 +32,7 @@ type primitive =
 and surface_demo_tele = 
     | EmptySurfaceDemoTele
     | ConsSurfaceDemoP(surface_demo_tele, name, surface_tm, demo)
-    | ConsSurfaceDemoT(surface_demo_tele, name, list(surface_tele_entry), surface_tm, demo)
+    | ConsSurfaceDemoT(surface_demo_tele, name, surface_demo_tele, surface_tm, demo)
 
 and surface_demo_subst = 
     | EmptySurfaceDemoSubst
@@ -58,7 +58,7 @@ and tm_or_demo =
 type demo_tele = 
     | EmptyDemoTele
     | ConsDemoP(demo_tele, name, tm, demo)
-    | ConsDemoT(demo_tele, name, tele, tm, demo)
+    | ConsDemoT(demo_tele, name, demo_tele, tm, demo)
 
 let seq(d1, d2) = Seq(d1, d2);
 
@@ -236,8 +236,9 @@ let rec split_demo_tele(c : ctx, dte : demo_tele) : (tele, list(demo)) = switch(
         let (te', ds) = split_demo_tele(c, dte');
         (ConsP(te', z, p), ds @ [d])
     | ConsDemoT(dte', z, args, t, d) => 
-        let (te', ds) = split_demo_tele(c, dte');
-        (ConsT(te', z, args, t), ds @ [d])
+        let (te', ds1) = split_demo_tele(c, dte');
+        let (args', ds2) = split_demo_tele(c, args);
+        (ConsT(te', z, args', t), ds1 @ ds2 @ [d])
 };
 
 let rec split_demo_subst(c : ctx, dsub : surface_demo_subst) : ((subst, list(demo)), list(ranged_error)) = {
@@ -679,8 +680,8 @@ and given(s : t, r, dte : surface_demo_tele, d) : demo_result = {
     let (c, goal) = goal_tuple(s);
     let rec names_of_demo_tele(dte : surface_demo_tele) : tele = switch(dte) {
     | EmptySurfaceDemoTele => EmptyTele
-    | ConsSurfaceDemoP(dte', z, _, _)
-    | ConsSurfaceDemoT(dte', z, _, _, _) => ConsP(names_of_demo_tele(dte'), z, Nonsense)
+    | ConsSurfaceDemoP(dte', z, _, _) => ConsP(names_of_demo_tele(dte'), z, Nonsense)
+    | ConsSurfaceDemoT(dte', z, _, _, _) => ConsT(names_of_demo_tele(dte'), z, EmptyTele, Nonsense)
     };
     let rec demo_tele_of_surface(c : ctx, dte : surface_demo_tele) : (demo_tele, list(ranged_error)) = switch(dte) {
         | EmptySurfaceDemoTele => (EmptyDemoTele, [])
@@ -690,8 +691,9 @@ and given(s : t, r, dte : surface_demo_tele, d) : demo_result = {
             (ConsDemoP(dte', z, p', d), [])
         | ConsSurfaceDemoT(dte, z, args, t, d) =>
             let** dte' = demo_tele_of_surface(c, dte);
-            let** args' = Elab.contained_tele_of_surface(c, args);
-            let** t' = Elab.tm_of_surface(Cons(c, args'), t);
+            let** args' = demo_tele_of_surface(Cons(c, names_of_demo_tele(args)), args);
+            let (args'', _) = split_demo_tele(c, args');
+            let** t' = Elab.tm_of_surface(Cons(c, args''), t);
             (ConsDemoT(dte', z, args', t', d), [])
     };
     let cte = names_of_demo_tele(dte);
@@ -700,7 +702,7 @@ and given(s : t, r, dte : surface_demo_tele, d) : demo_result = {
     | Arrow(te, _) => {
         let (te', ds) = split_demo_tele(c, dte');
         if(!equiv_tele(te, te')) { 
-            skip_and_error(s, err("wrong givens", r)) 
+            skip_and_error(s, err("wrong givens (should be " ++ string_of_tele(0, 0, Cons(c, te), te) ++ ")", r)) 
         } else {
             let-& s = (s, arrange(arrow_introduction(~te' = Some(te'), s), r));
             check_demo(s, seqs(ds @ [d]))

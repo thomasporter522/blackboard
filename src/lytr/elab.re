@@ -123,7 +123,8 @@ and elab_term(t : Language.abstract_term) : (Term.surface_tm, list(error)) = {
     | Given(_)  
     | Witness(_)
     | Direct2(_)
-    | Prefix(_) => (SurfaceNonsense, [err("Invalid term", whole_range(t))])
+    | Prefix(_) 
+    | ColonValid(_) => (SurfaceNonsense, [err("Invalid term", whole_range(t))])
     }
 }
 
@@ -138,15 +139,45 @@ and elab_term_span(t : Language.abstract_span) : (Term.surface_tm, list(error)) 
     }
 }
 
+and elab_demo_entry_lhs(t : Language.abstract_term) : (Option.t((list(Term.name), surface_demo_tele)), list(error)) = {
+    switch(t) {
+    | Atom(Ident(z), _) => (Some(([Name(z)], EmptySurfaceDemoTele)), [])
+    | Ap(_, t, _, Atom(Ident(z), r)) => 
+        let* t' = elab_demo_entry_lhs(t);
+        switch(t') {
+        | None => (None, [])
+        | Some((zs, EmptySurfaceDemoTele)) => (Some((zs @ [Name(z)], EmptySurfaceDemoTele)), [])
+        | Some((zs, args)) => (Some((zs, ConsSurfaceDemoP(args, Name("_"), SurfaceAp(r, Name(z), []), Obvious(r)))), [])
+        }
+    | Ap(_, t1, _, t2) => 
+        let* t1' = elab_demo_entry_lhs(t1);
+        let* t2' = elab_demo_entry(t2);
+        switch(t1', t2') {
+        | (None, _)
+        | (_, None) => (None, [])
+        | (Some((zs, args1)), Some(args2)) => (Some((zs, args2(args1))), [])
+        }
+    | _ => (None, [err("Invalid telescope LHS", whole_range(t))])
+    }
+}
+
 and elab_demo_entry(t : Language.abstract_term) : (Option.t(surface_demo_tele => surface_demo_tele), list(error)) = {
     switch(t) {
     | Parens(_, t) => elab_demo_entry_span(t);
     | Infix(Colon, r, x, _, _, t) => 
-        let* x' = elab_entry_lhs(x);
+        let* x' = elab_demo_entry_lhs(x);
         let* t' = elab_term(t);
         switch(x') {
         | None => (None, [])
         | Some((zs, args)) => (Some(dte => consDemoTs(dte, zs, args, t', Obvious(r))), [])
+        }
+    | ColonValid(r, x, _, t, _, d) => 
+        let* x' = elab_demo_entry_lhs(x);
+        let* t' = elab_term_span(t);
+        let* d' = elab_demo(d);
+        switch(x') {
+        | None => (None, [])
+        | Some((zs, args)) => (Some(dte => consDemoTs(dte, zs, args, t', d')), [])
         }
     | Infix(Semicolon, r, Atom(Ident(z), _), _, _, t) => 
         let* t' = elab_term(t);

@@ -44,6 +44,29 @@ given h ; (M : prop) -> (p1 -> p2 -> M) -> M.
 h
 )
 end
+construct 
+eq (A : type) (a : A) (b : A) : prop,
+refl ; (A : type, a : A) -> eq A a a,
+subst ; (A : type, a : A, b : A) -> eq A a b -> (P (x : A) : prop) -> P a -> P b
+by
+given M : prop.
+given h ; 
+  (eq (A : type) (a : A) (b : A) : prop,
+  refl ; (A : type, a : A) -> eq A a a,
+  subst ; (A : type, a : A, b : A) -> eq A a b -> (P (x : A) : prop) -> P a -> P b
+  ) -> M.
+h (eq A a b := (P (x : A) : prop) -> P a -> P b
+,
+given (A : type, a : A).
+given P (x : A) : prop.
+given h ; P a.
+h
+,
+given (A : type, a : A, b : A).
+given e ; (P (x : A) : prop) -> P a -> P b.
+e
+)
+end
 ?
 `
 
