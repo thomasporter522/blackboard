@@ -166,7 +166,7 @@ module BlackboardLanguage : Language = {
         // ("11_=>_10", (_c => (Domain, [], Term), infix_of(Lambda))),
         ("30_@_31", (_c => (Domain, [], Term), infix_of(At))),
         prefix_form("arrowintro", Demo, ArrowIntro),
-        ("11_:_valid$by_0", (_c => (Ident, [Term, Default], Demo), 
+        ("11_:_valid$by_10", (_c => (Ident, [Term, Default], Demo), 
             (_, first, middle, last, r) => {
                 let (t) = switch(middle) {
                 | [t, _] => t

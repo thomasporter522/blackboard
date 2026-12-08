@@ -171,7 +171,7 @@ and elab_demo_entry(t : Language.abstract_term) : (Option.t(surface_demo_tele =>
         | None => (None, [])
         | Some((zs, args)) => (Some(dte => consDemoTs(dte, zs, args, t', Obvious(r))), [])
         }
-    | ColonValid(r, x, _, t, _, d) => 
+    | ColonValid(_, x, _, t, _, d) => 
         let* x' = elab_demo_entry_lhs(x);
         let* t' = elab_term_span(t);
         let* d' = elab_demo(d);

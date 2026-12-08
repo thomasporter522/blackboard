@@ -17,55 +17,17 @@ import Markdown from 'react-markdown'
 
 import { blackboardTheme } from "./CodeTheme.tsx"
 
-const lock_size = 5;
+const lock_size = 1;
 
 const init_text = 
 `construct 
-and (p1 p2 : prop) : prop,
-andi ; (p1 p2 : prop) -> p1 -> p2 -> and p1 p2,
-ande ; (p1 p2 : prop) -> and p1 p2 -> (M : prop) -> (p1 -> p2 -> M) -> M
-by 
-given M : prop.
-given h ; 
-  (and (p1 p2 : prop) : prop,
-  andi ; (p1 p2 : prop) -> p1 -> p2 -> and p1 p2,
-  ande ; (p1 p2 : prop) -> and p1 p2 -> (M : prop) -> (p1 -> p2 -> M) -> M
-  ) -> M.
-h (and p1 p2 := (M : prop) -> (p1 -> p2 -> M) -> M, 
-given (p1 : prop, p2 : prop).
-given h1 ; p1.
-given h2 ; p2.
-given M : prop.
-given h3 ; p1 -> p2 -> M.
-h3 h1 h2
-, 
-given (p1 : prop, p2 : prop).
-given h ; (M : prop) -> (p1 -> p2 -> M) -> M.
-h
-)
+A : type
+by ?
 end
-construct 
-eq (A : type) (a : A) (b : A) : prop,
-refl ; (A : type, a : A) -> eq A a a,
-subst ; (A : type, a : A, b : A) -> eq A a b -> (P (x : A) : prop) -> P a -> P b
-by
-given M : prop.
-given h ; 
-  (eq (A : type) (a : A) (b : A) : prop,
-  refl ; (A : type, a : A) -> eq A a a,
-  subst ; (A : type, a : A, b : A) -> eq A a b -> (P (x : A) : prop) -> P a -> P b
-  ) -> M.
-h (eq A a b := (P (x : A) : prop) -> P a -> P b
-,
-given (A : type, a : A).
-given P (x : A) : prop.
-given h ; P a.
-h
-,
-given (A : type, a : A, b : A).
-given e ; (P (x : A) : prop) -> P a -> P b.
-e
-)
+assume 
+list (A : type) : type
+valid by 
+? 
 end
 ?
 `
