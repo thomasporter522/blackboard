@@ -109,7 +109,7 @@ and string_of_subst_args(xs : subst_args) = switch(xs) {
 and string_of_sub(z, c, args : subst_args, t) = {
     let te = tele_of_subst_args(args);
     if(z == "_") { 
-        string_of_term(Cons(c, te), t)
+        prec_string_of_term(snd(ap_prec), fst(ap_prec), Cons(c, te), t)
     } else { 
         "("  ++ z
         ++ string_of_subst_args(args)
