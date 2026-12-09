@@ -47,44 +47,40 @@ module Lexer (G : Grammar) = {
         delimiters: []
     }
 
-    let rec lex_index(i : int, s : string, cursor_position : int) : (list(token), lex_info) = {
-        let munch(k : token_kind, (s1 : string, s2 : string)) : (token, list(token), lex_info) = {
-            let j = i + String.length(s1);
-            let (ts, es) = lex_index(j, s2, cursor_position);
-            ({kind: k, s : s1, range : (i, j)}, ts, es)
-        };
-        let prefix = if(i == cursor_position) { [{kind:Cursor, s:"", range:(i, i)}] } else { [] };
-        let (suffix, li) = {
-            if(s == "") { ([], empty_lex_info) } else
-            if(G.is_whitespace_character(s.[0])) {
-                let (t, ts, li) = munch(Whitespace, split(s, 1));
-                ([t,...ts], li)
-            } else {
-                // bug: munches "construct" delimiter out of "construction" identifier
-                // bug: x-> is lexed as "x-" ">"
-                switch(lex_delimiter(s)) {
-                | Some((s1, s2)) => {
-                    let (t, ts, li) = munch(Delimiter, (s1, s2));
-                    let li' = {lex_errors: li.lex_errors, delimiters: [(i, i+ String.length(s1)), ...li.delimiters]};
-                    ([t, ...ts], li')
-                };
-                | None => switch(lex_identifier(true, s)) {
-                    | Some((s1, s2)) => 
-                        let (t, ts, li) = munch(Identifier, (s1, s2));
-                        ([t,...ts], li)
-                    | None => 
-                        let (s1, s2) = split(s, 1);
-                        let (t, ts, li) = munch(Rune, (s1, s2));
-                        let li' = {lex_errors: [(i, i+1), ...li.lex_errors], delimiters: li.delimiters};
-                        ([t, ...ts], li')
-                    }
-                }
+    let rec lex_rec((cursor_position : int, current_position : int, reversed_tokens : list(token), rest : string, info : lex_info)) : (list(token), lex_info) = {
+        if(current_position == cursor_position) {
+            let token = {kind: Cursor, s : "", range : (current_position, current_position)};
+            lex_rec((-1, current_position, [token,... reversed_tokens], rest, info))
+        } else
+        if(rest == "") { (List.rev(reversed_tokens), info) } else 
+        if(G.is_whitespace_character(rest.[0])) {
+            let token = {kind: Whitespace, s : String.sub(rest, 0, 1), range : (current_position, current_position + 1)};
+            lex_rec((cursor_position, current_position + 1, [token,... reversed_tokens], String.sub(rest, 1, String.length(rest)-1), info))
+        } else 
+        if(G.is_identifier_char(true, rest.[0])) {
+            switch(lex_identifier(true, rest)) {
+            | Some((s1, s2)) => 
+                let is_delimiter = G.is_delimiter(s1);
+                let range = (current_position, current_position + String.length(s1));
+                let token = {kind: is_delimiter ? Delimiter : Identifier, s : s1, range};
+                let new_info = is_delimiter ? {...info, delimiters : [range, ... info.delimiters]} : info;
+                lex_rec((cursor_position, current_position + String.length(s1), [token,... reversed_tokens], s2, new_info))
+            | None => failwith("impossible")
             }
-        };
-        (prefix @ suffix, li)
+        } else 
+        switch(lex_delimiter(rest)) {
+        | Some((s1, s2)) => 
+            let range = (current_position, current_position + String.length(s1));
+            let token = {kind: Delimiter, s : s1, range};
+            lex_rec((cursor_position, current_position + String.length(s1), [token,... reversed_tokens], s2, {...info, delimiters : [range, ... info.delimiters]}))
+        | None => 
+            let range = (current_position, current_position + 1);
+            let token = {kind: Rune, s : String.sub(rest, 0, 1), range};
+            lex_rec((cursor_position, current_position + 1, [token,... reversed_tokens], String.sub(rest, 1, String.length(rest)-1), {...info, lex_errors : [range, ... info.lex_errors]}))
+        }
     }
 
-    let lex(s : string, cursor_position : int) : (list(token), lex_info) = lex_index(0, s, cursor_position);
+    let lex(s : string, cursor_position : int) : (list(token), lex_info) = lex_rec((cursor_position, 0, [], s, empty_lex_info));
     
 }
 
