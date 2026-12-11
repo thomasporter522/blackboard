@@ -90,6 +90,7 @@ and elab_subst_entry_span(t : Language.abstract_span) : (Option.t(Term.surface_s
 and elab_term(t : Language.abstract_term) : (Term.surface_tm, list(error)) = {
     switch(t) {
     | Parens(_, t) => elab_term_span(t)
+    | Atom(Meta, r) => (SurfaceMeta(r), [])
     | Atom(Ident(x), r) => (SurfaceAp(r, Name(x), []), [])
     | Atom(Prop, r) => (SurfaceProp(r), [])
     | Atom(Type, r) => (SurfaceTyp(r), [])

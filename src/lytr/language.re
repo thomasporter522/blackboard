@@ -29,6 +29,7 @@ type infix =
 
 type atom = 
     | Hole 
+    | Meta
     | Interaction
     | Ident(string)
     | Prop 

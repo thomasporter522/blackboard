@@ -1,5 +1,7 @@
 open Meta 
 
+type meta = Meta.t;
+
 type name = Name(string);
 
 type range = (int, int)
@@ -24,6 +26,7 @@ and surface_tm =
     | SurfaceIn(surface_tm, surface_tm)
     | SurfaceArrow(list(surface_tele_entry), surface_tm)
     | SurfaceAp(range, name, list(surface_subst_entry))
+    | SurfaceMeta(range)
     | SurfaceNonsense;
 
 type meta_stack = 
