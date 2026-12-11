@@ -55,7 +55,8 @@ let rec prec_string_of_term(lp: int, rp : int, c : ctx, outer_a : tm) : string =
     | Ap(i, EmptySubst) => string_of_var(c, i)
     | Ap(_) when lp >= fst(ap_prec) || rp >= snd(ap_prec) => wrap(c, outer_a)
     | Ap(i, s) => string_of_var(c, i) ++ " " ++ string_of_subst(c, s)
-    | Meta(_, m) => "{" ++ Meta.string_of_meta(m) ++ "}"
+    | Meta(_, Some(m)) => "{" ++ Meta.string_of_meta(m) ++ "}"
+    | Meta(_, None) => "_"
     | Nonsense => "<some nonsense>"
     }
 

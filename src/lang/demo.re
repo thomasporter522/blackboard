@@ -249,7 +249,7 @@ let rec split_demo_subst(c : ctx, dsub : surface_demo_subst) : ((subst, list(dem
         ((sub, ds @ [d]), [])
     | ConsSurfaceDemoS(r, dsub', z, args, p) =>
         let** (sub, ds) = split_demo_subst(c, dsub');
-        let** (p', _) = Elab.tm_of_surface(Cons(c, tele_of_subst_args(args)), failwith("todo"), failwith("todo"), p);
+        let** p' = Elab.tm_of_surface(Cons(c, tele_of_subst_args(args)), p);
         ((ConsSubst(sub, z, args, p'), ds @ [Obvious(r)]), [])
     }
 };
@@ -263,14 +263,14 @@ let rec names_of_demo_tele(dte : surface_demo_tele) : tele = switch(dte) {
 let rec demo_tele_of_surface(c : ctx, dte : surface_demo_tele) : (demo_tele, list(ranged_error)) = switch(dte) {
     | EmptySurfaceDemoTele => (EmptyDemoTele, [])
     | ConsSurfaceDemoP(dte, z, p, d) => 
-        let** (p', _) = Elab.tm_of_surface(c, failwith("todo"), failwith("todo"), p);
+        let** p' = Elab.tm_of_surface(c, p);
         let** dte' = demo_tele_of_surface(c, dte);
         (ConsDemoP(dte', z, p', d), [])
     | ConsSurfaceDemoT(dte, z, args, t, d) =>
         let** dte' = demo_tele_of_surface(c, dte);
         let** args' = demo_tele_of_surface(Cons(c, names_of_demo_tele(args)), args);
         let (args'', _) = split_demo_tele(c, args');
-        let** (t', _) = Elab.tm_of_surface(Cons(c, args''), failwith("todo"), failwith("todo"), t);
+        let** t' = Elab.tm_of_surface(Cons(c, args''), t);
         (ConsDemoT(dte', z, args', t', d), [])
 };
 
@@ -963,7 +963,7 @@ and check_demo(s : t, d : demo) : demo_result =
 // //     }
 // // }
 
-let check_demo_root(root : (int => meta) => judgment, d : demo, complete_range : (int, int), tidy : bool) : report = {
+let check_demo_root(root : judgment, d : demo, complete_range : (int, int), tidy : bool) : report = {
     let (s, r) = check_demo(init(root), d);
     let r' = verify(s, root) ? r : {...r, errors: r.errors @ [{
         message : "open goals remain", 

@@ -40,7 +40,7 @@ and tm =
     | In(tm, tm)
     | Arrow(tele, tm)
     | Ap(term_index, subst)
-    | Meta(meta_stack, meta)
+    | Meta(meta_stack, Option.t(meta))
     | Nonsense
 
 and tele = 
@@ -69,6 +69,12 @@ let rec tele_length(te : tele) : int = switch(te) {
     | ConsT(te, _, _, _) => 1 + tele_length(te)
 }
 
+let meta_opt_equiv(m1 : Option.t(meta), m2 : Option.t(meta)) = switch(m1, m2) {
+    | (None, None) => true 
+    | (Some(m1), Some(m2)) => Meta.equiv(m1, m2)
+    | _ => false
+}
+
 let rec equiv(a1 : tm, a2 : tm) : bool = {
     switch(a1, a2) {
     | (Prop, Prop) => true 
@@ -76,7 +82,7 @@ let rec equiv(a1 : tm, a2 : tm) : bool = {
     | (In(a1, a2), In(a3, a4)) => equiv(a1, a3) && equiv(a2, a4)
     | (Arrow(a1, a2), Arrow(a3, a4)) => equiv_tele(a1, a3) && equiv(a2, a4)
     | (Ap(a1, a2), Ap(a3, a4)) => a1 == a3 && equiv_subst(a2, a4)
-    | (Meta(ms1, m1), Meta(ms2, m2)) => ms1 == ms2 && Meta.equiv(m1, m2)
+    | (Meta(ms1, m1), Meta(ms2, m2)) => ms1 == ms2 && meta_opt_equiv(m1, m2)
     | (Prop, _) 
     | (Typ, _) 
     | (In(_), _)
@@ -312,13 +318,87 @@ let type_of_judgment (j : judgment) : tm = {
 module MetaMap = Map.Make(Meta);
 module MetaSet = Set.Make(Meta);
 
-let rec contains_only_metas( ms : MetaSet.t, t : tm) : bool = switch(t) {
+let rec realize_metas_tm(t : tm, mc : MetaSet.t) : (tm, MetaSet.t) = switch(t) {
+    | Prop => (Prop, mc)
+    | Typ => (Typ, mc)
+    | In(t1, t2) => 
+        let (t1', mc1) = realize_metas_tm(t1, mc);
+        let (t2', mc2) = realize_metas_tm(t2, mc1);
+        (In(t1', t2'), mc2)
+    | Arrow(te, t1) =>
+        let (te', mc1) = realize_metas_tele(te, mc);
+        let (t1', mc2) = realize_metas_tm(t1, mc1);
+        (Arrow(te', t1'), mc2)
+    | Ap(x, s1) =>
+        let (s1', mc1) = realize_metas_subst(s1, mc);
+        (Ap(x, s1'), mc1)
+    | Meta(ms, Some(m)) => (Meta(ms, Some(m)), mc)
+    | Meta(ms, None) => 
+        let (ms', mc1) = realize_metas_meta_stack(ms, mc);
+        let new_meta = Meta.mint(MetaSet.cardinal(mc1));
+        let mc2 = MetaSet.add(new_meta, mc1);
+        (Meta(ms', Some(new_meta)), mc2)
+    | Nonsense => (Nonsense, mc)
+}
+
+and realize_metas_tele(te : tele, mc : MetaSet.t) : (tele, MetaSet.t) = switch(te) {
+    | EmptyTele => (EmptyTele, mc)
+    | ConsP(te1, y, p) => 
+        let (te1', mc1) = realize_metas_tele(te1, mc);
+        let (p', mc2) = realize_metas_tm(p, mc1);
+        (ConsP(te1', y, p'), mc2)
+    | ConsT(te1, y, te2, t) =>
+        let (te1', mc1) = realize_metas_tele(te1, mc);
+        let (te2', mc2) = realize_metas_tele(te2, mc1);
+        let (t', mc3) = realize_metas_tm(t, mc2);
+        (ConsT(te1', y, te2', t'), mc3)
+}
+
+and realize_metas_subst(s : subst, mc : MetaSet.t) : (subst, MetaSet.t) = switch(s) {
+    | EmptySubst => (EmptySubst, mc)
+    | ConsSubst(s', y, arg_names, t) => 
+        let (s'', mc1) = realize_metas_subst(s', mc);
+        let (t', mc2) = realize_metas_tm(t, mc1);
+        (ConsSubst(s'', y, arg_names, t'), mc2)
+}
+
+and realize_metas_meta_stack(ms : meta_stack, mc : MetaSet.t) : (meta_stack, MetaSet.t) = switch(ms) {
+    | Empty => (Empty, mc)
+    | Wkn(n, ms) => 
+        let (ms', mc1) = realize_metas_meta_stack(ms, mc);
+        (Wkn(n, ms'), mc1)
+    | Subn(n, s, ms) =>
+        let (s', mc1) = realize_metas_subst(s, mc);
+        let (ms', mc2) = realize_metas_meta_stack(ms, mc1);
+        (Subn(n, s', ms'), mc2)
+}
+
+let rec realize_metas_ctx(c : ctx, mc : MetaSet.t) : (ctx, MetaSet.t) = switch(c) {
+    | Empty => (Empty, mc)
+    | Cons(c, te) => 
+        let (c', mc1) = realize_metas_ctx(c, mc);
+        let (te', mc2) = realize_metas_tele(te, mc1);
+        (Cons(c', te'), mc2)
+}
+
+let realize_metas_judgment(J(c, p) : judgment, mc : MetaSet.t) : (judgment, MetaSet.t) = {
+    let (c', mc1) = realize_metas_ctx(c, mc);
+    let (p', mc2) = realize_metas_tm(p, mc1);
+    (J(c', p'), mc2)
+}
+
+let meta_opt_mem(m : Option.t(meta), ms : MetaSet.t) : bool = switch(m) {
+    | None => true 
+    | Some(m) => MetaSet.mem(m, ms)
+}
+
+let rec contains_only_metas(ms : MetaSet.t, t : tm) : bool = switch(t) {
     | Prop => true
     | Typ => true
     | In(t1, t2) => contains_only_metas(ms, t1) && contains_only_metas(ms, t2)
     | Arrow(te, t1) => contains_only_metas_tele(ms, te) && contains_only_metas(ms, t1)
     | Ap(_, s1) => contains_only_metas_subst(ms, s1)
-    | Meta(mstack, m) => contains_only_metas_meta_stack(ms, mstack) && MetaSet.mem(m, ms)
+    | Meta(mstack, m) => contains_only_metas_meta_stack(ms, mstack) && meta_opt_mem(m, ms)
     | Nonsense => true
 }
 and contains_only_metas_meta_stack(ms : MetaSet.t, mstack : meta_stack) : bool = switch(mstack) {
@@ -347,7 +427,7 @@ let rec apply_stack(ms : meta_stack, t : tm) : tm = switch(ms) {
 let rec solve_meta_meta(sol : MetaMap.t(tm), ms : meta_stack, m : meta) : tm =  {
     let ms' = solve_meta_meta_stack(sol, ms);
     switch(MetaMap.find_opt(m, sol)) {
-    | None => Meta(ms', m)
+    | None => Meta(ms', Some(m))
     | Some(t) => apply_stack(ms', t)
     }
 }
@@ -358,7 +438,10 @@ and solve_meta_tm(sol : MetaMap.t(tm), t : tm) : tm = switch(t) {
     | In(t1, t2) => In(solve_meta_tm(sol, t1), solve_meta_tm(sol, t2))
     | Arrow(te, t1) => Arrow(solve_meta_tele(sol, te), solve_meta_tm(sol, t1))
     | Ap(Index(x, y), s1) => Ap(Index(x, y), solve_meta_subst(sol, s1))
-    | Meta(ms, m)  => solve_meta_meta(sol, ms, m)
+    | Meta(ms, Some(m))  => solve_meta_meta(sol, ms, m)
+    | Meta(ms, None)  => 
+        let ms' = solve_meta_meta_stack(sol, ms);
+        Meta(ms', None)
     | Nonsense => Nonsense
 }
 
@@ -392,3 +475,4 @@ let (let**) (f : ('a, list('b)), b : 'a => ('c, list('b))) : ('c, list('b)) = {
     let (c, l2) = b(a);
     (c, l1 @ l2)
 }
+

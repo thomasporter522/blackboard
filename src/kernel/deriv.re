@@ -4,7 +4,7 @@ open Print
 
 module PartialDerivation : {
     type t; 
-    let init : ((int => meta) => judgment) => t;
+    let init : judgment => t;
     let verify : (t, judgment) => bool;
     let complete : t => bool;
     let focused : t => result(judgment, error);
@@ -37,11 +37,11 @@ module PartialDerivation : {
         root : judgment
     }
 
-    let init (j : (int => meta) => judgment) : t = {
-        let root = j (Meta.mint);
+    let init (j : judgment) : t = {
+        let (root, ms) = realize_metas_judgment(j, MetaSet.empty);
         {
             solved_metas : MetaMap.empty,
-            unsolved_metas : MetaSet.empty,
+            unsolved_metas : ms,
             skipped : [],
             focused : [root],
             root
