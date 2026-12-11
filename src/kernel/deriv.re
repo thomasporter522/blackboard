@@ -34,17 +34,17 @@ module PartialDerivation : {
         unsolved_metas : MetaSet.t,
         skipped : list(judgment),
         focused : list(judgment),
-        root : judgment
+        root : judgment,
     }
 
     let init (j : judgment) : t = {
-        let (root, ms) = realize_metas_judgment(j, MetaSet.empty);
+        let (goal, ms) = realize_metas_judgment(j, MetaSet.empty);
         {
             solved_metas : MetaMap.empty,
             unsolved_metas : ms,
             skipped : [],
-            focused : [root],
-            root
+            focused : [goal],
+            root : j,
         }
     }
 

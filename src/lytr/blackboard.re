@@ -155,7 +155,6 @@ module BlackboardLanguage : Language = {
         ("(_)", (c => (Default, [c], Default), 
             (_, _, m, _, r) => Parens(r, List.hd(m)))),
         atom_form("?", Hole),
-        atom_form("_", Meta),
         atom_form("prop", Prop),
         atom_form("type", Type),
         atom_form("check", Check),
@@ -250,9 +249,17 @@ module BlackboardLanguage : Language = {
             }))];
     let ap_precs = (30, 31);
 
+    let blank_form : form = Mixfix({
+        left_tip: Uninterested, 
+        interior: Just("_"), 
+        right_tip: Uninterested, 
+        arity: _c => (Default, [], Default), 
+        builder: (_, _, _, _, r) => Atom(Meta, r)})
+
     let forms : list(form) = 
         List.map(s => Option.get(mixfix_form_of_string(fst(s), snd(s))), mixfix_form_summaries)
         @ List.map(s => Option.get(repeater_form_of_string(fst(s), snd(s))), repeater_form_summaries)
+        @ [blank_form]
 ;
 
     let white_precs : Option.t((precedence, precedence)) = 
