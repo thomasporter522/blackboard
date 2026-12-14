@@ -190,20 +190,6 @@ let rec compatible_args(args , te) : bool = switch(args, te) {
     | _ => false
 }
 
-let rec substable_tele(c : ctx, s : subst, te : tele) : bool = switch(s, te) {
-    | (EmptySubst, EmptyTele) => true
-    | (s, ConsP(te', _, _)) => substable_tele(c, s, te')
-    | (ConsSubst(s', _, args, _), ConsT(te', _, te2, _)) when compatible_args(args, te2) => substable_tele(c, s', te')
-    | _ => false
-}
-
-let rec rename_tele_with_subst_args(te : tele, args : subst_args) : tele = switch(te, args) {
-    | (EmptyTele, EmptySubstArgs) => EmptyTele
-    | (ConsP(te', z, p), args)  => ConsP(rename_tele_with_subst_args(te', args), z, p)
-    | (ConsT(te', _, args_te, ty), ConsSubstArgs(args', z))  => ConsT(rename_tele_with_subst_args(te', args'), z, args_te, ty)
-    | _ => failwith("rename_tele_with_subst_args misalignment")
-}
-
 type error = string;
 
 type ranged_error = {
@@ -328,6 +314,17 @@ let ctx_of_judgment (j : judgment) : ctx = {
 let type_of_judgment (j : judgment) : tm = {
     let J(_, p) = j;
     p
+}
+
+let rec rename_tele_with_subst_args(te : tele, args : subst_args) : result(tele, error) = switch(te, args) {
+    | (EmptyTele, EmptySubstArgs) => Ok(EmptyTele)
+    | (ConsP(te', z, p), args) => 
+        let* te'' = rename_tele_with_subst_args(te', args);
+        Ok(ConsP(te'', z, p));
+    | (ConsT(te', _, args_te, ty), ConsSubstArgs(args', z)) => 
+        let* te'' = rename_tele_with_subst_args(te', args');
+        Ok(ConsT(te'', z, args_te, ty))
+    | _ => Error("argument arity error")
 }
 
 
@@ -492,3 +489,47 @@ let (let**) (f : ('a, list('b)), b : 'a => ('c, list('b))) : ('c, list('b)) = {
     (c, l1 @ l2)
 }
 
+let rec arity_check_relation_args(te : tele, s : subst_args) : bool = switch(te, s) {
+    | (EmptyTele, EmptySubstArgs) => true 
+    | (ConsP(te', _, _), s) => arity_check_relation_args(te', s)
+    | (ConsT(te', _, _, _), ConsSubstArgs(s', _)) =>
+        arity_check_relation_args(te', s')
+    | _ => false
+}
+
+let rec arity_check(c : ctx, t : tm) : bool = switch(t) {
+    | Prop => true
+    | Typ => true
+    | In(a1, a2) => arity_check(c, a1) && arity_check(c, a2)
+    | Arrow(te, t1) => arity_check_tele(Cons(c, te), te) && arity_check(Cons(c, te), t1)
+    | Ap(i, s1) => 
+        switch(lookup_index_term(c, i)) {
+        | Error(_) => false 
+        | Ok((te, _)) => arity_check_subst(c, s1, te)
+        }
+    | Meta(_) => true
+    | Nonsense => true
+}
+and arity_check_tele(c : ctx, te : tele) : bool = switch(te) {
+    | EmptyTele => true 
+    | ConsP(te1, _, p) => arity_check_tele(c, te1) && arity_check(c, p)
+    | ConsT(te1, _, te2, t) => arity_check_tele(c, te1) && arity_check_tele(Cons(c, te2), te2) && arity_check(Cons(c, te2), t)
+}
+
+and arity_check_subst(c : ctx, s : subst, te : tele) : bool = switch(s, te) {
+    | (EmptySubst, EmptyTele) => true 
+    | (s, ConsP(te', _, _)) => arity_check_subst(c, s, te')
+    | (ConsSubst(s', _, args, t), ConsT(te', _, args_tele, _)) => 
+        arity_check(Cons(c, args_tele), t) &&
+        arity_check_relation_args(args_tele, args) &&
+        arity_check_subst(c, s', te')
+    | _ => false
+}
+
+let rec arity_check_ctx(c : ctx) : bool = switch(c) {
+    | Empty => true
+    | Cons(c, te) => arity_check_ctx(c) && arity_check_tele(c, te)
+}
+
+let arity_check_judgment(J(c, t) : judgment) : bool = 
+    arity_check_ctx(c) && arity_check(c, t)

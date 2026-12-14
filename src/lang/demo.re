@@ -252,9 +252,12 @@ let rec split_demo_subst(c : ctx, te : tele, dsub : surface_demo_subst) : ((subs
         ((sub, ds @ [d]), [])
     | (ConsT(te', _, args_te, _), ConsSurfaceDemoS(r, dsub', z, args, p)) =>
         let** (sub, ds) = split_demo_subst(c, te', dsub');
-        let args_te' = rename_tele_with_subst_args(args_te, args);
-        let** p' = Elab.tm_of_surface(Cons(c, args_te'), p);
-        ((ConsSubst(sub, z, args, p'), ds @ [Obvious(r)]), [])
+        switch(rename_tele_with_subst_args(args_te, args)) {
+        | Error(_) => failwith("split_demo_subst misalignment")
+        | Ok(args_te') => 
+            let** p' = Elab.tm_of_surface(Cons(c, args_te'), p);
+            ((ConsSubst(sub, z, args, p'), ds @ [Obvious(r)]), [])
+        }
     | _ => failwith("split_demo_subst misalignment")
     }
 };
@@ -969,10 +972,22 @@ and check_demo(s : t, d : demo) : demo_result =
 // // }
 
 let check_demo_root(root : judgment, d : demo, complete_range : (int, int), tidy : bool) : report = {
-    let (s, r) = check_demo(init(root), d);
-    let r' = verify(s, root) ? r : {...r, errors: r.errors @ [{
-        message : "open goals remain", 
-        range : complete_range
-    }]};
-    if(complete(s) && tidy) { {...r', completes : r'.completes @ [complete_range]} } else r'
+    switch(init(root)) {
+    | Error(e) => 
+        {
+            open_goals: [],
+            completes: [],
+            errors: [{
+                message : e, 
+                range : complete_range
+                }]
+        };
+    | Ok(initial) => 
+         let (s, r) = check_demo(initial, d);
+        let r' = verify(s, root) ? r : {...r, errors: r.errors @ [{
+            message : "open goals remain", 
+            range : complete_range
+        }]};
+        if(complete(s) && tidy) { {...r', completes : r'.completes @ [complete_range]} } else r'
+    }
 }

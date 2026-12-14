@@ -4,7 +4,7 @@ open Print
 
 module PartialDerivation : {
     type t; 
-    let init : judgment => t;
+    let init : judgment => result(t, error);
     let verify : (t, judgment) => bool;
     let complete : t => bool;
     let focused : t => result(judgment, error);
@@ -29,6 +29,7 @@ module PartialDerivation : {
 } = {
     module MetaSet = Set.Make(Meta);
     
+    // invariant: all terms have correct arities
     type t = {
         solved_metas : MetaMap.t(tm),
         unsolved_metas : MetaSet.t,
@@ -37,14 +38,18 @@ module PartialDerivation : {
         root : judgment,
     }
 
-    let init (j : judgment) : t = {
-        let (goal, ms) = realize_metas_judgment(j, MetaSet.empty);
-        {
-            solved_metas : MetaMap.empty,
-            unsolved_metas : ms,
-            skipped : [],
-            focused : [goal],
-            root : j,
+    let init (j : judgment) : result(t, error) = {
+        if(!arity_check_judgment(j)) {
+            Error("Malformed judgment")
+        } else {
+            let (goal, ms) = realize_metas_judgment(j, MetaSet.empty);
+            Ok({
+                solved_metas : MetaMap.empty,
+                unsolved_metas : ms,
+                skipped : [],
+                focused : [goal],
+                root : j,
+            })
         }
     }
 
@@ -137,8 +142,12 @@ module PartialDerivation : {
 
     let cut (s : t, z : name, lemma : tm)  : result(t, error) = refine(s, j => {
         let lemma = solve_meta_tm(s.solved_metas, lemma);
+        // if(!arity_check(goal_ctx(s), lemma)) {
+        //     Error("Malformed judgment")
+        // } else {
         let J(c, goal) = j;
         Ok([J(c, lemma), J(Cons(c, ConsP(EmptyTele, z, wk(lemma))), wk(goal))])
+        // }
     })
 
     let hyp (s : t, i : hyp_index) : result(t, error) = refine(s, j => {
@@ -204,7 +213,6 @@ module PartialDerivation : {
         }
     })
 
-    // precondition: [substable_tele(c, s, te)]
     let rec subst_tele(c : ctx, s : subst, te : tele) : list(judgment) = switch(s, te) {
         | (EmptySubst, EmptyTele) => []
         | (s, ConsP(te', _, p)) => subst_tele(c, s, te') @ [J(c, p)]
@@ -217,33 +225,24 @@ module PartialDerivation : {
         let p = solve_meta_tm(s.solved_metas, p);
         let su = solve_meta_subst(s.solved_metas, su);
         let J(c, ty) = j;
-        try {
-            if(equiv(ty, sub(su, p))) { Ok([J(c, Arrow(te, p))] @ subst_tele(c, su, sub_tele(su, te))) } 
-            else { Error("arrow_elimination failure (doesn't match goal)") } 
-        } { | _ => Error("arrow_elimination failure (misaligned substitution)") }
+        if(equiv(ty, sub(su, p))) { Ok([J(c, Arrow(te, p))] @ subst_tele(c, su, sub_tele(su, te))) } 
+        else { Error("arrow_elimination failure (doesn't match goal)") } 
     })
 
     let ap_formation (s : t) : result(t, error) = refine(s, j => {
         let J(c, goal) = j;
         switch(goal) {
-        | In(Ap(i, su), ty_expected) => {
+        | In(Ap(i, su), ty_expected) =>
             let* (te, ty) = lookup_index_term(c, i);
-            try {
-                let ty_found = sub(su, ty);
-                if (equiv(ty_found, ty_expected))
-                    Ok(subst_tele(c, su, sub_tele(su, te)))
-                else Error(
-                    "ap_formation failure: found = " 
-                    ++ string_of_term(c, ty_found)
-                    ++ " ≠ "
-                    ++ string_of_term(c, ty_expected)
-                )
-            }  { 
-                // this branch is reached when 
-                // a) [sub(su, ty)] fails
-                // or b) [!substable_tele(c, su, sub_tele(su, te))] = [!substable_tele(c, su, te)]
-                | _ => Error("ap_formation failure: misaligned substitution")  } 
-        } 
+            let ty_found = sub(su, ty);
+            if (equiv(ty_found, ty_expected))
+                Ok(subst_tele(c, su, sub_tele(su, te)))
+            else Error(
+                "ap_formation failure: found = " 
+                ++ string_of_term(c, ty_found)
+                ++ " ≠ "
+                ++ string_of_term(c, ty_expected)
+            )
         | _ => Error(
             "ap_formation failure: goal = " 
             ++ string_of_term(c, goal)
@@ -255,12 +254,12 @@ module PartialDerivation : {
 
 open PartialDerivation
 
+
 let goal(s : t) : judgment = Result.get_ok(focused(s));
 let goal_tuple(s : t) : (ctx, tm) = {
     let J(c, goal) = goal(s);
     (c, goal)
 }
-
 let goal_ctx(s : t) : ctx = ctx_of_judgment(goal(s));
 let goal_type(s : t) : tm = type_of_judgment(goal(s));
 
