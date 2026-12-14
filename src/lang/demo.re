@@ -34,6 +34,9 @@ and surface_demo_tele =
     | ConsSurfaceDemoP(surface_demo_tele, name, surface_tm, demo)
     | ConsSurfaceDemoT(surface_demo_tele, name, surface_demo_tele, surface_tm, demo)
 
+// surface version of a demo_subst, which is
+// a substitution (assignment of names to term telescope entries, possibly with arguments)
+// WITH demos proving the proposition telescope entries
 and surface_demo_subst = 
     | EmptySurfaceDemoSubst
     | ConsSurfaceDemoD(surface_demo_subst, demo)
@@ -241,23 +244,25 @@ let rec split_demo_tele(c : ctx, dte : demo_tele) : (tele, list(demo)) = switch(
         (ConsT(te', z, args', t), ds1 @ ds2 @ [d])
 };
 
-let rec split_demo_subst(c : ctx, dsub : surface_demo_subst) : ((subst, list(demo)), list(ranged_error)) = {
-    switch(dsub) {
-    | EmptySurfaceDemoSubst => ((EmptySubst, []), [])
-    | ConsSurfaceDemoD(dsub', d) => 
-        let** (sub, ds) = split_demo_subst(c, dsub');
+let rec split_demo_subst(c : ctx, te : tele, dsub : surface_demo_subst) : ((subst, list(demo)), list(ranged_error)) = {
+    switch(te, dsub) {
+    | (EmptyTele, EmptySurfaceDemoSubst) => ((EmptySubst, []), [])
+    | (ConsP(te', _, _), ConsSurfaceDemoD(dsub', d)) => 
+        let** (sub, ds) = split_demo_subst(c, te', dsub');
         ((sub, ds @ [d]), [])
-    | ConsSurfaceDemoS(r, dsub', z, args, p) =>
-        let** (sub, ds) = split_demo_subst(c, dsub');
-        let** p' = Elab.tm_of_surface(Cons(c, tele_of_subst_args(args)), p);
+    | (ConsT(te', _, args_te, _), ConsSurfaceDemoS(r, dsub', z, args, p)) =>
+        let** (sub, ds) = split_demo_subst(c, te', dsub');
+        let args_te' = rename_tele_with_subst_args(args_te, args);
+        let** p' = Elab.tm_of_surface(Cons(c, args_te'), p);
         ((ConsSubst(sub, z, args, p'), ds @ [Obvious(r)]), [])
+    | _ => failwith("split_demo_subst misalignment")
     }
 };
 
 let rec names_of_demo_tele(dte : surface_demo_tele) : tele = switch(dte) {
 | EmptySurfaceDemoTele => EmptyTele
 | ConsSurfaceDemoP(dte', z, _, _) => ConsP(names_of_demo_tele(dte'), z, Nonsense)
-| ConsSurfaceDemoT(dte', z, _, _, _) => ConsT(names_of_demo_tele(dte'), z, EmptyTele, Nonsense)
+| ConsSurfaceDemoT(dte', z, args, _, _) => ConsT(names_of_demo_tele(dte'), z, names_of_demo_tele(args), Nonsense)
 };
 
 let rec demo_tele_of_surface(c : ctx, dte : surface_demo_tele) : (demo_tele, list(ranged_error)) = switch(dte) {
@@ -293,8 +298,8 @@ let rec infer_proven(c : ctx, d : demo) : result(tm, ranged_error) = {
     | Use(_, d, dsub) => 
         let* p = infer_proven(c, d);
         switch(p) {
-        | Arrow(_, p) => 
-            let ((su, _), _) = split_demo_subst(c, dsub);
+        | Arrow(te, p) => 
+            let ((su, _), _) = split_demo_subst(c, te, dsub);
             Ok(sub(su, p))
         | _ => idk
         }
@@ -723,7 +728,7 @@ and use(s : t, r : range, d : demo, dsub: surface_demo_subst) : demo_result = {
     let-& used_statement = (s, infer_proven(c, d));
     switch(used_statement) {
     | Arrow(te, p) =>  
-        let-** (sub', ds) = split_demo_subst(c, dsub);
+        let-** (sub', ds) = split_demo_subst(c, te, dsub);
         let-& s = (s, arrange(arrow_elimination(s, te, p, sub'), r));
         check_demo(s, seqs([d,...ds]))
     | _ => skip_and_error(s, err("can only use an arrow statement", r))

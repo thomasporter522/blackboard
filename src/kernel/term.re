@@ -58,11 +58,6 @@ type ctx =
 
 let var(x, y) = Ap(Index(x, y), EmptySubst)
 
-let rec tele_of_subst_args(args) = switch(args) {
-    | EmptySubstArgs => EmptyTele 
-    | ConsSubstArgs(xs, x) => ConsT(tele_of_subst_args(xs), x, EmptyTele, Nonsense)
-};
-
 let rec tele_length(te : tele) : int = switch(te) {
     | EmptyTele => 0 
     | ConsP(te, _, _)
@@ -157,17 +152,17 @@ let rec subn(n : int, s : subst, t : tm) = switch(t) {
         Arrow(subn_tele(n+1, s', te), subn(n+1, s', t1))
     | Ap(Index(x, y), s1) when x > n => Ap(Index(x-1, y), sub_subst(n, s, s1))
     | Ap(Index(x, y), s1) when x < n => Ap(Index(x, y), sub_subst(n, s, s1))
-    | Ap(Index(_n, y), s1) => 
+    | Ap(Index(_n, y), s1) =>
         let s1' = sub_subst(n, s, s1);
         sub_ap(s, y, s1')
     | Meta(ms, m) => Meta(Subn(n, s, ms), m)
     | Nonsense => Nonsense
 }
 
-and sub_ap(s : subst, y : int, s1' : subst) = switch(y, s) {
-    | (0, ConsSubst(_, _y, _, t)) => subn(0, s1', t)
-    | (y, ConsSubst(s', _, _, _)) => sub_ap(s', y-1, s1')
-    | (_, EmptySubst) => failwith("Misaligned sub_ap")
+and sub_ap(s : subst, y : int, s1' : subst) = switch(s, y) {
+    | (ConsSubst(_, _, _, t), 0) => sub(s1', t)
+    | (ConsSubst(s', _, _, _), y) => sub_ap(s', y-1, s1')
+    | (EmptySubst, _) => failwith("Misaligned sub_ap")
 }
 
 and subn_tele(n : int, s : subst, te : tele) = switch(te) {
@@ -185,8 +180,29 @@ and sub_subst(n : int, s : subst, s1 : subst) = switch(s1) {
         ConsSubst(sub_subst(n, s, s1'), y, arg_names, subn(n+1, s', t))
 }
 
-let sub = subn(0)
+and sub(s, t) = subn(0, s, t);
 let sub_tele = subn_tele(0)
+
+let rec compatible_args(args , te) : bool = switch(args, te) {
+    | (EmptySubstArgs, EmptyTele) => true
+    | (args, ConsP(te', _, _)) => compatible_args(args, te')
+    | (ConsSubstArgs(args', _), ConsT(te', _, _, _)) => compatible_args(args', te')
+    | _ => false
+}
+
+let rec substable_tele(c : ctx, s : subst, te : tele) : bool = switch(s, te) {
+    | (EmptySubst, EmptyTele) => true
+    | (s, ConsP(te', _, _)) => substable_tele(c, s, te')
+    | (ConsSubst(s', _, args, _), ConsT(te', _, te2, _)) when compatible_args(args, te2) => substable_tele(c, s', te')
+    | _ => false
+}
+
+let rec rename_tele_with_subst_args(te : tele, args : subst_args) : tele = switch(te, args) {
+    | (EmptyTele, EmptySubstArgs) => EmptyTele
+    | (ConsP(te', z, p), args)  => ConsP(rename_tele_with_subst_args(te', args), z, p)
+    | (ConsT(te', _, args_te, ty), ConsSubstArgs(args', z))  => ConsT(rename_tele_with_subst_args(te', args'), z, args_te, ty)
+    | _ => failwith("rename_tele_with_subst_args misalignment")
+}
 
 type error = string;
 

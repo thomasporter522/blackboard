@@ -204,14 +204,8 @@ module PartialDerivation : {
         }
     })
 
-    let rec compatible_args(args , te) : bool = switch(args, te) {
-        | (EmptySubstArgs, EmptyTele) => true
-        | (args, ConsP(te', _, _)) => compatible_args(args, te')
-        | (ConsSubstArgs(args', _), ConsT(te', _, _, _)) => compatible_args(args', te')
-        | _ => false
-    }
-
-    let rec subst_tele(c : ctx, s : subst, te : tele) = switch(s, te) {
+    // precondition: [substable_tele(c, s, te)]
+    let rec subst_tele(c : ctx, s : subst, te : tele) : list(judgment) = switch(s, te) {
         | (EmptySubst, EmptyTele) => []
         | (s, ConsP(te', _, p)) => subst_tele(c, s, te') @ [J(c, p)]
         | (ConsSubst(s', _, args, t), ConsT(te', _, te2, ty)) when compatible_args(args, te2) => subst_tele(c, s', te') @ [J(Cons(c, te2), In(t, ty))]
@@ -244,7 +238,11 @@ module PartialDerivation : {
                     ++ " ≠ "
                     ++ string_of_term(c, ty_expected)
                 )
-            }  { | _ => Error("ap_formation failure: misaligned substitution")  } 
+            }  { 
+                // this branch is reached when 
+                // a) [sub(su, ty)] fails
+                // or b) [!substable_tele(c, su, sub_tele(su, te))] = [!substable_tele(c, su, te)]
+                | _ => Error("ap_formation failure: misaligned substitution")  } 
         } 
         | _ => Error(
             "ap_formation failure: goal = " 
