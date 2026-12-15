@@ -125,7 +125,8 @@ and elab_term(t : Language.abstract_term) : (Term.surface_tm, list(error)) = {
     | Witness(_)
     | Direct2(_)
     | Prefix(_) 
-    | ColonValid(_) => (SurfaceNonsense, [err(Uninterpretable(SortTerm), whole_range(t))])
+    | ColonValid(_)
+    | SemicolonValid(_) => (SurfaceNonsense, [err(Uninterpretable(SortTerm), whole_range(t))])
     }
 }
 
@@ -183,6 +184,10 @@ and elab_demo_entry(t : Language.abstract_term) : (Option.t(surface_demo_tele =>
     | Infix(Semicolon, r, Atom(Ident(z), _), _, _, t) => 
         let* t' = elab_term(t);
         (Some(dte => ConsSurfaceDemoP(dte, Name(z), t', Obvious(r))), [])
+    | SemicolonValid(_, Atom(Ident(z), _), _, t, _, d) => 
+        let* t' = elab_term_span(t);
+        let* d' = elab_demo(d);
+        (Some(dte => ConsSurfaceDemoP(dte, Name(z), t', d')), [])
     | _ => (None, [err(Uninterpretable(SortDemoEntry), whole_range(t))])
     }
 }

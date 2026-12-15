@@ -177,6 +177,17 @@ module BlackboardLanguage : Language = {
                 let r' = (fst(r), fst(range_of_some_rc(last)));
                 ColonValid(r', x, ss1, t, ss2, d)
             })),
+        ("11_;_valid$by_10", (_c => (Ident, [Term, Default], Demo), 
+            (_, first, middle, last, r) => {
+                let (t) = switch(middle) {
+                | [t, _] => t
+                | _ => failwith("missing args")
+                };
+                let (x, ss1) = Option.get(first);
+                let (ss2, d) = Option.get(last);
+                let r' = (fst(r), fst(range_of_some_rc(last)));
+                SemicolonValid(r', x, ss1, t, ss2, d)
+            })),
         ("given_._0", (_c => (Default, [DemoSig], Demo), 
             (_, _, middle, last, r) => {
                 let ds = switch(middle) {

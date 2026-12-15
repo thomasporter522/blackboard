@@ -54,6 +54,7 @@ type abstract_term =
     | Witness(range, abstract_span, list(secondary), abstract_term)
     | Direct2(range, abstract_span, list(secondary), abstract_term)
     | ColonValid(range, abstract_term, list(secondary), abstract_span, list(secondary), abstract_term)
+    | SemicolonValid(range, abstract_term, list(secondary), abstract_span, list(secondary), abstract_term)
     // | Term(term_head, abstract_left_child, list(abstract_span), abstract_right_child)
 
 and abstract_span = 
@@ -82,7 +83,8 @@ let rec whole_range(a : abstract_term) : range = switch(a) {
     | Given(r, _, _, t)
     | Witness(r, _, _, t)
     | Direct2(r, _, _, t)
-    | ColonValid(r, _, _, _, _, t) => combine_ranges(r, whole_range(t))
+    | ColonValid(r, _, _, _, _, t)
+    | SemicolonValid(r, _, _, _, _, t) => combine_ranges(r, whole_range(t))
 }
 
 let rec secondaries_range(ss : list(secondary)) : Option.t(range) = switch(ss) {

@@ -93,7 +93,7 @@ and subst_of_surface_rev(c : ctx, r : range, s : list(surface_subst_entry), te :
     | (ConsT(te', _, args_te, _), [SurfaceSubstEntry(z, args, t), ... s']) => 
         let** s'' = subst_of_surface_rev(c, r, s', te');
         switch(rename_tele_with_subst_args(args_te, args)) {
-        | Error(_) => (None, [])
+        | Error(e) => (None, [err(e, r)])
         | Ok((args_te', args)) => 
             let** t' = tm_of_surface(Cons(c, args_te'), t);
             let s4 : Option.t(subst) = {
