@@ -1,7 +1,6 @@
 open Meta
 open Term
 
-
 let string_of_index(Index(x, y) : term_index) = "!!" ++ string_of_int(x) ++ "." ++ string_of_int(y)
 
 let rec text_of_var_tele(te : tele, y : int, original : term_index) : string = switch(te) {
@@ -157,4 +156,53 @@ let string_of_judgment(j : judgment) : string = {
     String.concat(",\n", c) ++ "\n" ++ bar ++ "\n" ++ s
 }
 
-let string_of_error(e : ranged_error) : string = e.message
+let rec string_of_message(e : error) : string = switch(e) {
+    // scope
+    | FreeVar(Name(z)) => "Unrecognized name " ++ z
+    | IndexScope => "Index out of bounds"
+    | FreeMeta(_) => "Free metavariable"
+    // arity
+    | TooFewArgs => "Too few arguments provided"
+    | TooManyArgs => "Too many arguments provided"
+    | TooFewParams => "Too few parameters provided to an argument"
+    | TooManyParams => "Too many parameters provided to an argument"
+    | MetaStackMisalignment => "Metavariable context mismatch"
+    // kernel
+    | NoGoal => "No goals remaining"
+    | CantSkip => "Cannot skip goal, no goals remaining"
+    | CantSwap => "Cannot swap goal, no goals remaining"
+    | MetaAlreadySolved => "Stale metavariable"
+    | InvalidRoot(es) => "Ill-formed derivation root: " ++ String.concat(", ", List.map(string_of_message, es))
+    | InvalidClaim(es) => "Ill-formed intermediate claim: " ++ String.concat(", ", List.map(string_of_message, es))
+    | InvalidSolve(es) => "Ill-formed metavariable solution: " ++ String.concat(", ", List.map(string_of_message, es))
+    | InvalidTerm(es) => "Ill-formed term: " ++ String.concat(", ", List.map(string_of_message, es))
+    | InvalidInstantiation(es) => "Ill-formed instantiation: " ++ String.concat(", ", List.map(string_of_message, es))
+    | InvalidWeaken => "Cannot weaken: mismatched goal statement"
+    | EmptyWeaken => "Cannot weaken: empty context"
+    | InconsistentHyp(c, t1, t2) => "Inconsistency: found statement " ++ string_of_term(c, t1) ++ ", expected " ++ string_of_term(c, t2)
+    | InconsistentAp(c, t1, t2) => "Inconsistency: found type " ++ string_of_term(c, t1) ++ ", expected " ++ string_of_term(c, t2)
+    | InconsistentArrowElimination(c, t1, t2) => "Inconsistency: found statement " ++ string_of_term(c, t1) ++ ", expected " ++ string_of_term(c, t2)
+    | InconsistentFormation(HeadIn, c, t) => "Inconsistency: the type of a membership is prop, not " ++ string_of_term(c, t)
+    | InconsistentFormation(HeadProp, c, t) => "Inconsistency: the type of prop is type, not " ++ string_of_term(c, t)
+    | InconsistentFormation(HeadTyp, c, t) => "Inconsistency: the type of type is type, not " ++ string_of_term(c, t)
+    | InconsistentFormation(HeadArrow, c, t) => "Inconsistency: the type of a hypothetical is prop, not " ++ string_of_term(c, t)
+    | InconsistentFormation(HeadAp, _, _) => failwith("impossible")
+    | InapplicableFormation(_) => "This formation rule cannot apply to this term"
+    | FormationNotFormation(_) => "A formation rule can only be used to prove a membership"
+    | InapplicableIntroduction(_) => ""
+    | IncorrectPremises => "Incorrect premises"
+    // demo
+    | CannotInferProven => "Cannot infer what this demo proves"
+    | CannotInferTypeMeta => "Cannot infer the type of a metavariable"
+    | CannotInferTypeNonsense => "Cannot infer the type of nonsense"
+    | WrongGivens(c, te) => "Wrong givens (should be " ++ string_of_tele(0, 0, Cons(c, te), te) ++ ")"
+    | InapplicableGiven => "Can only used given to prove a hypothetical"
+    | InapplicableUse => "Can only instantiate a hypothetical statement"
+    | InapplicableCheck(c, p) => "Type checking failed for " ++ string_of_term(c, p)
+    | CannotCheck(c, p) => "Type checking can only prove memberships, not " ++ string_of_term(c, p)
+    | GoalsRemain => "Open goals remain unproven"
+    // generic
+    | S(s) => s
+}
+
+let string_of_error(e : ranged_error) : string = string_of_message(e.message)

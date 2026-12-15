@@ -43,8 +43,9 @@ module PartialDerivation : {
     }
 
     let init (j : judgment) : result(t, error) = {
-        if(!arity_check_judgment(j, MetaMap.empty)) {
-            Error("Malformed judgment")
+        let arity_errors = arity_check_judgment(j, MetaMap.empty);
+        if(arity_errors != []) {
+            Error(InvalidRoot(arity_errors))
         } else {
             let (goal, ms) = realize_metas_judgment(j, {contexts: MetaMap.empty, count: 0});
             Ok({
@@ -68,7 +69,7 @@ module PartialDerivation : {
     let focused (s : t) : result(judgment, error) = {
         switch(s.focused) {
             | [h, ..._] => Ok(h)
-            | [] => Error("nothing focused")
+            | [] => Error(NoGoal)
         }
     }
     let goal(s : t) : judgment = Result.get_ok(focused(s));
@@ -86,7 +87,7 @@ module PartialDerivation : {
                 skipped: [h, ...s.skipped],
                 focused: t,
             })
-            | [] => Error("nothing to skip")
+            | [] => Error(CantSkip)
         }
     }
 
@@ -96,7 +97,7 @@ module PartialDerivation : {
                 skipped: s.skipped,
                 focused: [h2, h1, ... t],
             })
-            | _ => Error("nothing to swap")
+            | _ => Error(CantSwap)
         }
     }
 
@@ -111,9 +112,10 @@ module PartialDerivation : {
     let solve_meta (s : t, m : meta, t : tm) : result(t, error) = {
         let unsolved_metas = {contexts: MetaMap.remove(m, s.unsolved_metas.contexts), count: s.unsolved_metas.count};
         switch(MetaMap.find_opt(m, s.unsolved_metas.contexts)) {
-        | None =>  Error("Unknown has already been solved")
+        | None => Error(MetaAlreadySolved)
         | Some(m_ctx) => 
-            if(arity_check(m_ctx, t, unsolved_metas.contexts)) {
+            let arity_errors = arity_check(m_ctx, t, unsolved_metas.contexts);
+            if(arity_errors == []) {
                 let (t, unsolved_metas) = realize_metas_tm(m_ctx, t, unsolved_metas);
                 let sol = MetaMap.of_list([(m, t)]);
                 let solved_metas_updated = MetaMap.map(solve_meta_tm(sol), s.solved_metas);
@@ -127,7 +129,7 @@ module PartialDerivation : {
                     focused,
                 })
             } else {
-                Error("Malformed solution")
+                Error(InvalidSolve(arity_errors))
             }
         }
     }
@@ -139,34 +141,26 @@ module PartialDerivation : {
                     focused: fh @ t,
                     unsolved_metas: ms
                 }, f(h))
-            | [] => Error("nothing to refine")
+            | [] => Error(NoGoal)
         }
     }
 
     let refine (s : t, f : judgment => result(list(judgment), error)) : result(t, error) = 
         metas_refine(s, j => Result.map(fj => (fj, s.unsolved_metas), f(j)))
 
-    let weaken (s : t, p : tm) : result(t, error) = metas_refine(s, j => {
+    let weaken (s : t, p : tm) : result(t, error) = refine(s, j => {
         switch(j) {
-        | J(Cons(c, _), p_goal) => 
-            if(!arity_check(c, p, s.unsolved_metas.contexts)) {
-                Error("Malformed proposition")
-            } else {
-                let (p, ms') = realize_metas_tm(c, p, s.unsolved_metas);
-                if (equiv(p_goal, wk(p))) { 
-                    Ok(([J(c, p)], ms')) 
-                } else {
-                    Error("weaken failure")
-                }
-            }
-        | _ => Error("weaken failure")
+        | J(Cons(c, _), p_goal) when equiv(p_goal, wk(p)) => Ok([J(c, p)]) 
+        | J(Cons(_), _) => Error(InvalidWeaken)
+        | _ => Error(EmptyWeaken)
         }
     })
 
     let cut (s : t, z : name, lemma : tm)  : result(t, error) = metas_refine(s, j => {
         let J(c, goal) = j;
-        if(!arity_check(c, lemma, s.unsolved_metas.contexts)) {
-            Error("Malformed judgment")
+        let arity_errors = arity_check(c, lemma, s.unsolved_metas.contexts);
+        if(arity_errors != []) {
+            Error(InvalidClaim(arity_errors))
         } else {
             let (lemma, ms') = realize_metas_tm(c, lemma, s.unsolved_metas);
             Ok(([J(c, lemma), J(Cons(c, ConsP(EmptyTele, z, wk(lemma))), wk(goal))], ms'))
@@ -176,26 +170,22 @@ module PartialDerivation : {
     let hyp (s : t, i : hyp_index) : result(t, error) = refine(s, j => {
         let J(c, p) = j;
         let* found = lookup_index_prop(c, i);
-        if (equiv(found, p)) Ok([]) else Error(
-            "hyp failure: " 
-            ++ string_of_term(c, found)
-            ++ " ≠ "
-            ++ string_of_term(c, p)
-        )
+        if (equiv(found, p)) Ok([]) else Error(InconsistentHyp(c, found, p))
     })
 
 
     let in_formation (s : t, ty2 : tm) : result(t, error) = metas_refine(s, j => {
         let J(c, _) = j;
-        if(!arity_check(c, ty2, s.unsolved_metas.contexts)) {
-            Error("Malformed term")
+        let arity_errors = arity_check(c, ty2, s.unsolved_metas.contexts);
+        if(arity_errors != []) {
+            Error(InvalidTerm(arity_errors))
         } else {
             let (ty2, ms') = realize_metas_tm(c, ty2, s.unsolved_metas);
             switch(j) {
             | J(c, In(In(a, ty1), Prop)) => Ok(([J(c, In(ty1, Typ)), J(c, In(a, ty2))], ms'))
-            | J(_, In(In(_), _)) => Error("in_formation failure: not inhabiting prop")
-            | J(_, In(_, _)) => Error("in_formation failure: not membership of (_ : _)")
-            | _ => Error("in_formation failure")
+            | J(c, In(In(_), t)) => Error(InconsistentFormation(HeadIn, c, t))
+            | J(_, In(_, _)) => Error(InapplicableFormation(HeadIn))
+            | _ => Error(FormationNotFormation(HeadIn))
             }
         }
     })
@@ -203,14 +193,18 @@ module PartialDerivation : {
     let prop_formation (s : t)  : result(t, error) = refine(s, j => {
         switch(j) {
         | J(_, In(Prop, Typ)) => Ok([])
-        | _ => Error("prop_formation failure")
+        | J(c, In(Prop, t)) => Error(InconsistentFormation(HeadProp, c, t))
+        | J(_, In(_, _)) => Error(InapplicableFormation(HeadProp))
+        | _ => Error(FormationNotFormation(HeadProp))
         }
     })
 
     let typ_formation (s : t)  : result(t, error) = refine(s, j => {
         switch(j) {
         | J(_, In(Typ, Typ)) => Ok([])
-        | _ => Error("typ_formation failure")
+        | J(c, In(Typ, t)) => Error(InconsistentFormation(HeadTyp, c, t))
+        | J(_, In(_, _)) => Error(InapplicableFormation(HeadTyp))
+        | _ => Error(FormationNotFormation(HeadTyp))
         }
     })
 
@@ -224,7 +218,9 @@ module PartialDerivation : {
         let J(c, ty) = j;
         switch(ty) {
         | In(Arrow(te, p), Prop) => Ok(valid_tele(Cons(c, te), te) @ [J(Cons(c, te), In(p, Prop))])
-        | _ => Error("arrow_formation failure")
+        | In(Arrow(_), t) => Error(InconsistentFormation(HeadArrow, c, t))
+        | In(_) => Error(InapplicableFormation(HeadArrow))
+        | _ => Error(FormationNotFormation(HeadArrow))
         }
     })
 
@@ -235,9 +231,9 @@ module PartialDerivation : {
             switch(te') {
             | None => Ok(valid_tele(Cons(c, te), te) @ [J(Cons(c, te), p)])
             | Some(te') when equiv_tele(te, te') => Ok(valid_tele(Cons(c, te'), te') @ [J(Cons(c, te'), p)])
-            | Some(_) => Error("inequivalent telescope given")
+            | Some(_) => Error(IncorrectPremises)
             }
-        | _ => Error("arrow_introduction failure")
+        | _ => Error(InapplicableIntroduction(HeadArrow))
         }
     })
 
@@ -250,16 +246,21 @@ module PartialDerivation : {
 
     let arrow_elimination (s : t, te : tele, p : tm, su : subst) : result(t, error) = metas_refine(s, j => {
         let J(c, ty) = j;
-        if(!arity_check(c, Arrow(te, p), s.unsolved_metas.contexts)) {
-            Error("Malformed proposition")
-        } else if(!arity_check_subst(c, su, te, s.unsolved_metas.contexts)) {
-            Error("Malformed telescope/substitution")
+        let arity_errors = arity_check(c, Arrow(te, p), s.unsolved_metas.contexts);
+        if(arity_errors != []) {
+            Error(InvalidTerm(arity_errors))
         } else {
-            let (te, ms1) = realize_metas_tele(Cons(c, te), te, s.unsolved_metas);
-            let (p, ms2) = realize_metas_tm(Cons(c, te), p, ms1);
-            let (su, ms') = realize_metas_subst(c, su, te, ms2);
-            if(equiv(ty, sub(su, p))) { Ok(([J(c, Arrow(te, p))] @ subst_tele(c, su, sub_tele(su, te)), ms')) } 
-            else { Error("arrow_elimination failure (doesn't match goal)") } 
+            let sub_arity_errors = arity_check_subst(c, su, te, s.unsolved_metas.contexts);
+            if(sub_arity_errors != []) {
+                Error(InvalidInstantiation(sub_arity_errors))
+            } else {
+                let (te, ms1) = realize_metas_tele(Cons(c, te), te, s.unsolved_metas);
+                let (p, ms2) = realize_metas_tm(Cons(c, te), p, ms1);
+                let (su, ms') = realize_metas_subst(c, su, te, ms2);
+                let subp = sub(su, p);
+                if(equiv(ty, subp)) { Ok(([J(c, Arrow(te, p))] @ subst_tele(c, su, sub_tele(su, te)), ms')) } 
+                else { Error(InconsistentArrowElimination(c, ty, subp)) } 
+            }
         }
     })
 
@@ -271,17 +272,9 @@ module PartialDerivation : {
             let ty_found = sub(su, ty);
             if (equiv(ty_found, ty_expected))
                 Ok(subst_tele(c, su, sub_tele(su, te)))
-            else Error(
-                "ap_formation failure: found = " 
-                ++ string_of_term(c, ty_found)
-                ++ " ≠ "
-                ++ string_of_term(c, ty_expected)
-            )
-        | _ => Error(
-            "ap_formation failure: goal = " 
-            ++ string_of_term(c, goal)
-            ++ " ≠ `_ _ : _`"
-        )
+            else Error(InconsistentAp(c, ty_found, ty_expected))
+        | In(_) => Error(InapplicableFormation(HeadAp))
+        | _ => Error(FormationNotFormation(HeadAp))
         }
     })
 }

@@ -290,13 +290,13 @@ let rec infer_proven_primitive(c : ctx, r : range, p : primitive) : result(tm, r
         let* i = arrange(hyp_index_of_name(c, z), r);
         infer_proven_primitive(c, r, ElabHyp(i))
     | ElabHyp(i) => arrange(lookup_index_prop(c, i), r)
-    | _ => Error(err("cannot infer what it proves", r)) // todo: make this message better
+    | _ => Error(err(CannotInferProven, r))
 }
 
 
 // infers the type proven by a demo in a context
 let rec infer_proven(c : ctx, d : demo) : result(tm, ranged_error) = {
-    let idk = Error(err("cannot infer what it proves", range_of_demo(d))); // todo: make this message better
+    let idk = Error(err(CannotInferProven, range_of_demo(d)));
     switch(d) {
     | Primitive(r, p) => infer_proven_primitive(c, r, p)
     | Use(_, d, dsub) => 
@@ -341,8 +341,8 @@ let rec infer_typ(c : ctx, a : tm) : result(tm, error) = switch(a) {
     | Ap(x, su) =>
         let* (_, t) = lookup_index_term(c, x);
         Ok(sub(su, t))
-    | Meta(_) => Error("Inferring from meta")
-    | Nonsense => Error("Inferring from nonsense")
+    | Meta(_) => Error(CannotInferTypeMeta)
+    | Nonsense => Error(CannotInferTypeNonsense)
 }
 
 // // if the focus of [s] is c, x : A |- T, refines to goal c |- T' where wk(T') = T
@@ -717,13 +717,15 @@ and given(s : t, r, dte : surface_demo_tele, d) : demo_result = {
     | Arrow(te, _) => {
         let (te', ds) = split_demo_tele(c, dte');
         if(!equiv_tele(te, te')) { 
-            skip_and_error(s, err("wrong givens (should be " ++ string_of_tele(0, 0, Cons(c, te), te) ++ ")", r)) 
+            skip_and_error(s, err(
+                WrongGivens(c, te)
+                , r)) 
         } else {
             let-& s = (s, arrange(arrow_introduction(~te' = Some(te'), s), r));
             check_demo(s, seqs(ds @ [d]))
         }
     }
-    | _ => skip_and_error(s, err("can only use given on arrow goal", r))
+    | _ => skip_and_error(s, err(InapplicableGiven, r))
     }
 }
 
@@ -735,7 +737,7 @@ and use(s : t, r : range, d : demo, dsub: surface_demo_subst) : demo_result = {
         let-** (sub', ds) = split_demo_subst(c, te, dsub);
         let-& s = (s, arrange(arrow_elimination(s, te, p, sub'), r));
         check_demo(s, seqs([d,...ds]))
-    | _ => skip_and_error(s, err("can only use an arrow statement", r))
+    | _ => skip_and_error(s, err(InapplicableUse, r))
     }
 }
 
@@ -762,9 +764,9 @@ and check(s : t, r : range) : demo_result = {
        let-& (te, _) = (s, arrange(lookup_index_term(c, x), r));
        let subgoals = tele_length(te);
        check_demos(s, List.init(subgoals, _ => Obvious(r)))
-    | In(Meta(_, _), _) => skip_and_error(s, err(string_of_term(c, goal) ++ " too hard to check", r))
-    | In(Nonsense, _) => skip_and_error(s, err(string_of_term(c, goal) ++ " too hard to check", r))
-    | _ => skip_and_error(s, err(string_of_term(c, goal) ++ " is not a membership", r))
+    | In(Meta(_, _), _) => skip_and_error(s, err(CannotCheck(c, goal), r))
+    | In(Nonsense, _) => skip_and_error(s, err(CannotCheck(c, goal), r))
+    | _ => skip_and_error(s, err(InapplicableCheck(c, goal), r))
     }
 }
 
@@ -782,7 +784,7 @@ and check_demos(s : t, ds : list(demo)) : demo_result = switch(ds) {
 // invariant: the focused of returned PD.t is the tail of that of [s]
 and check_demo(s : t, d : demo) : demo_result =
     switch(focused(s)) {
-    | Error(_) => (s, mk_report([], [err("No goal to prove", range_of_demo(d))]))
+    | Error(_) => (s, mk_report([], [err(NoGoal, range_of_demo(d))]))
     | Ok(j) => 
         switch(d) {
         | Hole(r) =>
@@ -986,7 +988,7 @@ let check_demo_root(root : judgment, d : demo, complete_range : (int, int), tidy
     | Ok(initial) => 
          let (s, r) = check_demo(initial, d);
         let r' = verify(s, root) ? r : {...r, errors: r.errors @ [{
-            message : "open goals remain", 
+            message : GoalsRemain, 
             range : complete_range
         }]};
         if(complete(s) && tidy) { {...r', completes : r'.completes @ [complete_range]} } else r'

@@ -198,7 +198,56 @@ let rec compatible_args(args , te) : bool = switch(args, te) {
     | _ => false
 }
 
-type error = string;
+type head = 
+    | HeadIn 
+    | HeadProp 
+    | HeadTyp
+    | HeadArrow
+    | HeadAp
+
+type error = 
+    // scope
+    | FreeVar(name)
+    | IndexScope
+    | FreeMeta(meta)
+    // arity
+    | TooFewArgs // an Ap has fewer children than it should
+    | TooManyArgs
+    | TooFewParams // the LHS of a substitution entry has fewer named parameters than it should
+    | TooManyParams
+    | MetaStackMisalignment // the substitution stored on a meta is not aligned with its current and original context
+    // kernel + elaboration
+    | NoGoal
+    | CantSkip
+    | CantSwap
+    | MetaAlreadySolved
+    | InvalidRoot(list(error))
+    | InvalidClaim(list(error))
+    | InvalidSolve(list(error))
+    | InvalidTerm(list(error))
+    | InvalidInstantiation(list(error))
+    | InvalidWeaken
+    | EmptyWeaken
+    | InconsistentHyp(ctx, tm, tm)
+    | InconsistentAp(ctx, tm, tm)
+    | InconsistentArrowElimination(ctx, tm, tm)
+    | InconsistentFormation(head, ctx, tm)
+    | InapplicableFormation(head)
+    | FormationNotFormation(head)
+    | InapplicableIntroduction(head)
+    | IncorrectPremises
+    // demo checking
+    | CannotInferProven
+    | CannotInferTypeMeta
+    | CannotInferTypeNonsense
+    | WrongGivens(ctx, tele)
+    | InapplicableGiven
+    | InapplicableUse
+    | CannotCheck(ctx, tm)
+    | InapplicableCheck(ctx, tm)
+    | GoalsRemain
+    // generic
+    | S(string);
 
 type ranged_error = {
     message : error, 
@@ -232,7 +281,7 @@ let rec index_of_name_tele(te : tele, z : name) : result(int, error) = {
     | ConsT(te', _, _, _) => 
         let* i = index_of_name_tele(te', z);
         Ok(i+1)
-    | _ => Error("Unrecognized name")
+    | _ => Error(FreeVar(z))
     }
 }
 
@@ -245,7 +294,7 @@ let rec index_of_name(c : ctx, z : name) : result(term_index, error) = {
             let* Index(x, y) = index_of_name(c', z);
             Ok(Index(x+1, y))
         }
-    | _ => Error("Unrecognized name")
+    | _ => Error(FreeVar(z))
     }
 }
 
@@ -256,7 +305,7 @@ let rec hyp_index_of_name_tele(te : tele, z : name) : result(int, error) = {
         let* i = hyp_index_of_name_tele(te', z);
         Ok(i+1)
     | ConsT(te', _, _, _) => hyp_index_of_name_tele(te', z)
-    | _ => Error("Unrecognized name")
+    | _ => Error(FreeVar(z))
     }
 }
 
@@ -269,7 +318,7 @@ let rec hyp_index_of_name(c : ctx, z : name) : result(hyp_index, error) = {
             let* HypIndex(x, y) = hyp_index_of_name(c', z);
             Ok(HypIndex(x+1, y))
         }
-    | _ => Error("Unrecognized name")
+    | _ => Error(FreeVar(z))
     }
 }
 
@@ -277,7 +326,7 @@ let rec lookup_index_prop_tele(te : tele, y : int) : result(tm, error) = switch(
     | ConsP(_, _, p) when y == 0 => Ok(p)
     | ConsP(te', _, _) when y > 0 => lookup_index_prop_tele(te', y-1)
     | ConsT(te', _, _, _) => lookup_index_prop_tele(te', y)
-    | _ => Error("Out of bounds")
+    | _ => Error(IndexScope)
     }
 
 let rec lookup_index_prop(c : ctx, HypIndex(x, y) : hyp_index) : result(tm, error) = {
@@ -286,7 +335,7 @@ let rec lookup_index_prop(c : ctx, HypIndex(x, y) : hyp_index) : result(tm, erro
     | Cons(c', _) when x > 0 => 
         let* p = lookup_index_prop(c', HypIndex(x-1, y));
         Ok(wk(p))
-    | _ => Error("Out of bounds")
+    | _ => Error(IndexScope)
     }
 }
 
@@ -294,7 +343,7 @@ let rec lookup_index_term_tele(te : tele, y : int) : result((tele, tm), error) =
     | ConsT(_, _, te, t) when y == 0 => Ok((te, t))
     | ConsT(te', _, _, _) when y > 0 => lookup_index_term_tele(te', y-1)
     | ConsP(te', _, _) => lookup_index_term_tele(te', y)
-    | _ => Error("Out of bounds")
+    | _ => Error(IndexScope)
     }
 
 let rec lookup_index_term(c : ctx, Index(x, y) : term_index) : result((tele, tm), error) = {
@@ -303,7 +352,7 @@ let rec lookup_index_term(c : ctx, Index(x, y) : term_index) : result((tele, tm)
     | Cons(c', _) when x > 0 => 
         let* (te, t) = lookup_index_term(c', Index(x-1, y));
         Ok((wkn_tele(1, te), wkn(1, t)))
-    | _ => Error("Out of bounds")
+    | _ => Error(IndexScope)
     }
 }
 
@@ -482,12 +531,13 @@ let (let**) (f : ('a, list('b)), b : 'a => ('c, list('b))) : ('c, list('b)) = {
     (c, l1 @ l2)
 }
 
-let rec arity_check_relation_args(te : tele, s : subst_args) : bool = switch(te, s) {
-    | (EmptyTele, EmptySubstArgs) => true 
+let rec arity_check_relation_args(te : tele, s : subst_args) : list(error) = switch(te, s) {
+    | (EmptyTele, EmptySubstArgs) => [] 
     | (ConsP(te', _, _), s) => arity_check_relation_args(te', s)
     | (ConsT(te', _, arg_te, _), ConsSubstArgs(s', _, arg_args)) =>
-        arity_check_relation_args(te', s') && arity_check_relation_args(arg_te, arg_args)
-    | _ => false
+        arity_check_relation_args(te', s') @ arity_check_relation_args(arg_te, arg_args)
+    | (EmptyTele, _) => [TooManyParams]
+    | (_, EmptySubstArgs) => [TooFewParams]
 }
 
 // precondition: n >= 0
@@ -514,18 +564,18 @@ let rec insertn_ctx(n : int, te : tele, c : ctx) : Option.t(ctx) = switch(c) {
     | _ => failwith("invalid argument")
 }
 
-let rec arity_equiv_tele(te1 : tele, te2 : tele) : bool = switch(te1, te2) {
-    | (EmptyTele, EmptyTele) => true 
+let rec arity_equiv_tele(te1 : tele, te2 : tele) : list(error) = switch(te1, te2) {
+    | (EmptyTele, EmptyTele) => [] 
     | (ConsP(te1', _, _), te2) => arity_equiv_tele(te1', te2)
     | (te1, ConsP(te2', _, _)) => arity_equiv_tele(te1, te2')
-    | (ConsT(te1', _, te3, _), ConsT(te2', _, te4, _)) => arity_equiv_tele(te3, te4) && arity_equiv_tele(te1', te2')
-    | _ => false
+    | (ConsT(te1', _, te3, _), ConsT(te2', _, te4, _)) => arity_equiv_tele(te3, te4) @ arity_equiv_tele(te1', te2')
+    | _ => [MetaStackMisalignment]
 }
 
-let rec arity_equiv_ctx(c1 : ctx, c2 : ctx) : bool = switch(c1, c2) {
-    | (Empty, Empty) => true 
-    | (Cons(c1', te1), Cons(c2', te2)) => arity_equiv_tele(te1, te2) && arity_equiv_ctx(c1', c2') 
-    | _ => false
+let rec arity_equiv_ctx(c1 : ctx, c2 : ctx) : list(error) = switch(c1, c2) {
+    | (Empty, Empty) => [] 
+    | (Cons(c1', te1), Cons(c2', te2)) => arity_equiv_tele(te1, te2) @ arity_equiv_ctx(c1', c2') 
+    | _ => [MetaStackMisalignment]
 }
 
 let rec tele_of_subst_args(args) = switch(args) {
@@ -541,63 +591,64 @@ let rec tele_of_subst(s : subst) = switch(s) {
 // checks that each application in [t] is of the correct arity according to [c],
 // AND that every meta in [t] appears in [mcs],
 // AND that the accumulated substitution on every meta in [t] can apply to the original context of that meta
-let rec arity_check(c : ctx, t : tm, mcs : MetaMap.t(ctx)) : bool = switch(t) {
-    | Prop => true
-    | Typ => true
-    | In(a1, a2) => arity_check(c, a1, mcs) && arity_check(c, a2, mcs)
-    | Arrow(te, t1) => arity_check_tele(Cons(c, te), te, mcs) && arity_check(Cons(c, te), t1, mcs)
+let rec arity_check(c : ctx, t : tm, mcs : MetaMap.t(ctx)) : list(error) = switch(t) {
+    | Prop => []
+    | Typ => []
+    | In(a1, a2) => arity_check(c, a1, mcs) @ arity_check(c, a2, mcs)
+    | Arrow(te, t1) => arity_check_tele(Cons(c, te), te, mcs) @ arity_check(Cons(c, te), t1, mcs)
     | Ap(i, s1) => 
         switch(lookup_index_term(c, i)) {
-        | Error(_) => false 
+        | Error(e) => [e] 
         | Ok((te, _)) => arity_check_subst(c, s1, te, mcs)
         }
     | Meta(ms, Some(m)) => switch(MetaMap.find_opt(m, mcs)) {
-        | None => false 
+        | None => [FreeMeta(m)]
         | Some(c_original) => arity_check_stack(c, ms, c_original, mcs)
     }
-    | Meta(_, None) => true
-    | Nonsense => true
+    | Meta(_, None) => []
+    | Nonsense => []
 }
 
-and arity_check_tele(c : ctx, te : tele, ms : MetaMap.t(ctx)) : bool = switch(te) {
-    | EmptyTele => true 
-    | ConsP(te1, _, p) => arity_check_tele(c, te1, ms) && arity_check(c, p, ms)
-    | ConsT(te1, _, te2, t) => arity_check_tele(c, te1, ms) && arity_check_tele(Cons(c, te2), te2, ms) && arity_check(Cons(c, te2), t, ms)
+and arity_check_tele(c : ctx, te : tele, ms : MetaMap.t(ctx)) : list(error) = switch(te) {
+    | EmptyTele => [] 
+    | ConsP(te1, _, p) => arity_check_tele(c, te1, ms) @ arity_check(c, p, ms)
+    | ConsT(te1, _, te2, t) => arity_check_tele(c, te1, ms) @ arity_check_tele(Cons(c, te2), te2, ms) @ arity_check(Cons(c, te2), t, ms)
 }
 
-and arity_check_subst(c : ctx, s : subst, te : tele, ms : MetaMap.t(ctx)) : bool = switch(s, te) {
-    | (EmptySubst, EmptyTele) => true 
+and arity_check_subst(c : ctx, s : subst, te : tele, ms : MetaMap.t(ctx)) : list(error) = switch(s, te) {
+    | (EmptySubst, EmptyTele) => [] 
     | (s, ConsP(te', _, _)) => arity_check_subst(c, s, te', ms)
     | (ConsSubst(s', _, args, t), ConsT(te', _, args_tele, _)) => 
-        arity_check(Cons(c, args_tele), t, ms) &&
-        arity_check_relation_args(args_tele, args) &&
+        arity_check(Cons(c, args_tele), t, ms) @
+        arity_check_relation_args(args_tele, args) @
         arity_check_subst(c, s', te', ms)
-    | _ => false
+    | (EmptySubst, _) => [TooFewArgs]
+    | (_, EmptyTele) => [TooManyArgs]
 }
 
-and arity_check_stack(c : ctx, ms : meta_stack, c_original : ctx, mcs : MetaMap.t(ctx)) : bool = switch(ms, c) {
+and arity_check_stack(c : ctx, ms : meta_stack, c_original : ctx, mcs : MetaMap.t(ctx)) : list(error) = switch(ms, c) {
     | (Empty, c) => arity_equiv_ctx(c, c_original)
     | (Wkn(n, ms'), c) => 
         switch(wkn_ctx(n, c)) {
-        | None => false 
+        | None => [MetaStackMisalignment]
         | Some(c') => arity_check_stack(c', ms', c_original, mcs)
         }
     | (Subn(n, s, ms'), c) =>
         let te = tele_of_subst(s);
-        if(!arity_check_subst(c, s, te, mcs)) { 
-            false 
-        } else {
+        switch(arity_check_subst(c, s, te, mcs)) {
+        | [] => 
             switch(insertn_ctx(n, te, c)) {
-            | None => false 
+            | None => [MetaStackMisalignment] 
             | Some(c') => arity_check_stack(c', ms', c_original, mcs)
             }
+        | es => es
         }
 }
 
-let rec arity_check_ctx(c : ctx, ms : MetaMap.t(ctx)) : bool = switch(c) {
-    | Empty => true
-    | Cons(c, te) => arity_check_ctx(c, ms) && arity_check_tele(Cons(c, te), te, ms)
+let rec arity_check_ctx(c : ctx, ms : MetaMap.t(ctx)) : list(error) = switch(c) {
+    | Empty => []
+    | Cons(c, te) => arity_check_ctx(c, ms) @ arity_check_tele(Cons(c, te), te, ms)
 }
 
-let arity_check_judgment(J(c, t) : judgment, ms : MetaMap.t(ctx)) : bool = 
-    arity_check_ctx(c, ms) && arity_check(c, t, ms)
+let arity_check_judgment(J(c, t) : judgment, ms : MetaMap.t(ctx)) : list(error) = 
+    arity_check_ctx(c, ms) @ arity_check(c, t, ms)
