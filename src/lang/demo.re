@@ -770,6 +770,23 @@ and check(s : t, r : range) : demo_result = {
     }
 }
 
+and claim(s, r, z, p, d1, d2) : demo_result = {
+    let c = goal_ctx(s);
+    let-** ty_elab = tm_of_surface(c, p);
+    let-& s = (s, arrange(cut(s, z, ty_elab), r)); 
+    let-* s = check_demo(s, d1);
+    check_demo(s, d2)
+}
+
+and suffices(s, r, z, p, d1, d2) : demo_result = {
+    let c = goal_ctx(s);
+    let-** ty_elab = tm_of_surface(c, p);
+    let-& s = (s, arrange(cut(s, z, ty_elab), r)); 
+    let-& s = (s, arrange(swap(s), r)); 
+    let-* s = check_demo(s, d1);
+    check_demo(s, d2)
+}
+
 and obvious(s : t, r : range) : demo_result = {
     check(s, r)
 }
@@ -795,12 +812,8 @@ and check_demo(s : t, d : demo) : demo_result =
             let-* s' = check_demo(s, d1);
             check_demo(s', d2)
         | Given(r, entries, d) => given(s, r, entries, d)
-        | Claim(_) => 
-            let s' = Result.get_ok(skip(s));
-            (s', mk_report([(j, (0, 1))], []))
-        | Suffices(_) => 
-            let s' = Result.get_ok(skip(s));
-            (s', mk_report([(j, (0, 1))], []))
+        | Claim(r, z, p, d1, d2) => claim(s, r, z, p, d1, d2)
+        | Suffices(r, z, p, d1, d2) => suffices(s, r, z, p, d1, d2)
         | Use(r, d, subst) => use(s, r, d, subst)
         | Obvious(r) => obvious(s, r)
         | Tactic(_) => 

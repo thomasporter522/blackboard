@@ -55,6 +55,14 @@ type abstract_term =
     | Direct2(range, abstract_span, list(secondary), abstract_term)
     | ColonValid(range, abstract_term, list(secondary), abstract_span, list(secondary), abstract_term)
     | SemicolonValid(range, abstract_term, list(secondary), abstract_span, list(secondary), abstract_term)
+    | Claim(range, abstract_span, abstract_span, abstract_span, list(secondary), abstract_term)
+    | ClaimNoName(range, abstract_span, abstract_span, list(secondary), abstract_term)
+    | ClaimNoBy(range, abstract_span, abstract_span, list(secondary), abstract_term)
+    | ClaimNoNameNoBy(range, abstract_span, list(secondary), abstract_term)
+    | Suffices(range, abstract_span, abstract_span, abstract_span, list(secondary), abstract_term)
+    | SufficesNoName(range, abstract_span, abstract_span, list(secondary), abstract_term)
+    | SufficesNoBy(range, abstract_span, abstract_span, list(secondary), abstract_term)
+    | SufficesNoNameNoBy(range, abstract_span, list(secondary), abstract_term)
     // | Term(term_head, abstract_left_child, list(abstract_span), abstract_right_child)
 
 and abstract_span = 
@@ -84,7 +92,15 @@ let rec whole_range(a : abstract_term) : range = switch(a) {
     | Witness(r, _, _, t)
     | Direct2(r, _, _, t)
     | ColonValid(r, _, _, _, _, t)
-    | SemicolonValid(r, _, _, _, _, t) => combine_ranges(r, whole_range(t))
+    | SemicolonValid(r, _, _, _, _, t)
+    | Claim(r, _, _, _, _, t)
+    | ClaimNoName(r, _, _, _, t)
+    | ClaimNoBy(r, _, _, _, t)
+    | ClaimNoNameNoBy(r, _, _, t)
+    | Suffices(r, _, _, _, _, t)
+    | SufficesNoName(r, _, _, _, t)
+    | SufficesNoBy(r, _, _, _, t)
+    | SufficesNoNameNoBy(r, _, _, t) => combine_ranges(r, whole_range(t))
 }
 
 let rec secondaries_range(ss : list(secondary)) : Option.t(range) = switch(ss) {

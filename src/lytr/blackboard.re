@@ -249,6 +249,86 @@ module BlackboardLanguage : Language = {
                 let r' = (fst(r), fst(r) + String.length("assume"));
                 Assume(r', sg, ss, rest)
             })),
+        ("claim_;_by_end_0", (_c => (Default, [Ident, Term, Demo], Demo), 
+            (_, _, middle, last, r) => {
+                let (z, p, d) = switch(middle) {
+                | [z, p, d] => (z, p, d)
+                | _ => failwith("claim missing args")
+                };
+                let (ss, rest) = Option.get(last);
+                let r' = (fst(r), fst(r) + String.length("claim"));
+                Claim(r', z, p, d, ss, rest)
+            })),
+        ("claim_by_end_0", (_c => (Default, [Term, Demo], Demo), 
+            (_, _, middle, last, r) => {
+                let (p, d) = switch(middle) {
+                | [p, d] => (p, d)
+                | _ => failwith("claim missing args")
+                };
+                let (ss, rest) = Option.get(last);
+                let r' = (fst(r), fst(r) + String.length("claim"));
+                ClaimNoName(r', p, d, ss, rest)
+            })),
+        ("claim_;_end_0", (_c => (Default, [Ident, Term], Demo), 
+            (_, _, middle, last, r) => {
+                let (z, p) = switch(middle) {
+                | [z, p] => (z, p)
+                | _ => failwith("claim missing args")
+                };
+                let (ss, rest) = Option.get(last);
+                let r' = (fst(r), fst(r) + String.length("claim"));
+                ClaimNoBy(r', z, p, ss, rest)
+            })),
+        ("claim_end_0", (_c => (Default, [Term], Demo), 
+            (_, _, middle, last, r) => {
+                let p = switch(middle) {
+                | [p] => p
+                | _ => failwith("claim missing args")
+                };
+                let (ss, rest) = Option.get(last);
+                let r' = (fst(r), fst(r) + String.length("claim"));
+                ClaimNoNameNoBy(r', p, ss, rest)
+            })),
+        ("suffices_;_by_end_0", (_c => (Default, [Ident, Term, Demo], Demo),
+            (_, _, middle, last, r) => {
+                let (z, p, d) = switch(middle) {
+                | [z, p, d] => (z, p, d)
+                | _ => failwith("suffices missing args")
+                };
+                let (ss, rest) = Option.get(last);
+                let r' = (fst(r), fst(r) + String.length("suffices"));
+                Suffices(r', z, p, d, ss, rest)
+            })),
+        ("suffices_by_end_0", (_c => (Default, [Term, Demo], Demo), 
+            (_, _, middle, last, r) => {
+                let (p, d) = switch(middle) {
+                | [p, d] => (p, d)
+                | _ => failwith("suffices missing args")
+                };
+                let (ss, rest) = Option.get(last);
+                let r' = (fst(r), fst(r) + String.length("suffices"));
+                SufficesNoName(r', p, d, ss, rest)
+            })),
+        ("suffices_;_end_0", (_c => (Default, [Ident, Term], Demo), 
+            (_, _, middle, last, r) => {
+                let (z, p) = switch(middle) {
+                | [z, p] => (z, p)
+                | _ => failwith("suffices missing args")
+                };
+                let (ss, rest) = Option.get(last);
+                let r' = (fst(r), fst(r) + String.length("suffices"));
+                SufficesNoBy(r', z, p, ss, rest)
+            })),
+        ("suffices_end_0", (_c => (Default, [Term], Demo), 
+            (_, _, middle, last, r) => {
+                let p = switch(middle) {
+                | [p] => p
+                | _ => failwith("suffices missing args")
+                };
+                let (ss, rest) = Option.get(last);
+                let r' = (fst(r), fst(r) + String.length("suffices"));
+                SufficesNoNameNoBy(r', p, ss, rest)
+            })),
         ];
     let repeater_form_summaries = 
         [("5_,_6", (_c => Domain, 

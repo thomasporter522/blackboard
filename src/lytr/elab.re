@@ -126,7 +126,15 @@ and elab_term(t : Language.abstract_term) : (Term.surface_tm, list(error)) = {
     | Direct2(_)
     | Prefix(_) 
     | ColonValid(_)
-    | SemicolonValid(_) => (SurfaceNonsense, [err(Uninterpretable(SortTerm), whole_range(t))])
+    | SemicolonValid(_) 
+    | Claim(_)
+    | ClaimNoName(_)
+    | ClaimNoBy(_)
+    | ClaimNoNameNoBy(_)
+    | Suffices(_)
+    | SufficesNoName(_)
+    | SufficesNoBy(_)
+    | SufficesNoNameNoBy(_) => (SurfaceNonsense, [err(Uninterpretable(SortTerm), whole_range(t))])
     }
 }
 
@@ -300,6 +308,27 @@ and elab_demo_subst_span(t : Language.abstract_span) : (Option.t(surface_demo_su
     }
 }
 
+and build_claim(claim : bool, r, z : Option.t(Language.abstract_span), lemma, d1 : Option.t(Language.abstract_span), d2) = {
+    let* z'' = {
+        switch(z) {
+        | None => ("_", [])
+        | Some(z2) => 
+            let* z' = elab_id_span(z2);  
+            switch(z') {
+            | None => ("_", [])
+            | Some(z') => (z', [])
+            }
+        }
+    };
+    let* lemma' = elab_term_span(lemma);
+    let* d1' = switch(d1) {
+        | None => (Obvious(r), [])
+        | Some(d1') => elab_demo_span(d1')
+    };
+    let* d2' = elab_demo(d2);
+    claim ? (Claim(r, Term.Name(z''), lemma', d1', d2'), []) : (Suffices(r, Term.Name(z''), lemma', d1', d2'), [])
+}
+
 and elab_demo(t : Language.abstract_term) : (demo, list(error)) = {
     switch(t) {
     | Atom(Hole, r) => (Hole(r), [])
@@ -331,6 +360,14 @@ and elab_demo(t : Language.abstract_term) : (demo, list(error)) = {
         | None => (d', [])
         | Some(s'') => (Use(r, d', s''), [])
         }
+    | Claim(r, z, lemma, d1, _, d2) => build_claim(true, r, Some(z), lemma, Some(d1), d2)
+    | ClaimNoName(r, lemma, d1, _, d2) => build_claim(true, r, None, lemma, Some(d1), d2)
+    | ClaimNoBy(r, z, lemma, _, d2) => build_claim(true, r, Some(z), lemma, None, d2)
+    | ClaimNoNameNoBy(r, lemma, _, d2) => build_claim(true, r, None, lemma, None, d2)
+    | Suffices(r, z, lemma, d1, _, d2) => build_claim(false, r, Some(z), lemma, Some(d1), d2)
+    | SufficesNoName(r, lemma, d1, _, d2) => build_claim(false, r, None, lemma, Some(d1), d2)
+    | SufficesNoBy(r, z, lemma, _, d2) => build_claim(false, r, Some(z), lemma, None, d2)
+    | SufficesNoNameNoBy(r, lemma, _, d2) => build_claim(false, r, None, lemma, None, d2)
     | _ => (Nonsense(whole_range(t)), [err(Uninterpretable(SortDemo), whole_range(t))])
     // | Atom(Ident(x), r) => (HypProp(r, Name(x), Obvious(r)), [])
     // | Atom(Check,r) => (Tactic(r, Check, []), [])
