@@ -596,7 +596,7 @@ and arity_check_stack(c : ctx, ms : meta_stack, c_original : ctx, mcs : MetaMap.
 
 let rec arity_check_ctx(c : ctx, ms : MetaMap.t(ctx)) : bool = switch(c) {
     | Empty => true
-    | Cons(c, te) => arity_check_ctx(c, ms) && arity_check_tele(c, te, ms)
+    | Cons(c, te) => arity_check_ctx(c, ms) && arity_check_tele(Cons(c, te), te, ms)
 }
 
 let arity_check_judgment(J(c, t) : judgment, ms : MetaMap.t(ctx)) : bool = 
