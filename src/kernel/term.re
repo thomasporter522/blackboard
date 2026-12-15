@@ -327,8 +327,10 @@ let type_of_judgment (j : judgment) : tm = {
 module MetaMap = Map.Make(Meta);
 module MetaSet = Set.Make(Meta);
 
+type metastate = {contexts: MetaMap.t(ctx), count: int}
+
 // precondition: [t] has correct arity in [c]
-let rec realize_metas_tm(c : ctx, t : tm, mc : MetaMap.t(ctx)) : (tm, MetaMap.t(ctx)) = switch(t) {
+let rec realize_metas_tm(c : ctx, t : tm, mc : metastate) : (tm, metastate) = switch(t) {
     | Prop => (Prop, mc)
     | Typ => (Typ, mc)
     | In(t1, t2) => 
@@ -348,13 +350,13 @@ let rec realize_metas_tm(c : ctx, t : tm, mc : MetaMap.t(ctx)) : (tm, MetaMap.t(
         }
     | Meta(ms, Some(m)) => (Meta(ms, Some(m)), mc)
     | Meta(_, None) => 
-        let new_meta = Meta.mint(MetaMap.cardinal(mc));
-        let mc2 = MetaMap.add(new_meta, c, mc);
+        let new_meta = Meta.mint(mc.count);
+        let mc2 = {contexts: MetaMap.add(new_meta, c, mc.contexts), count: mc.count+1};
         (Meta(Empty, Some(new_meta)), mc2)
     | Nonsense => (Nonsense, mc)
 }
 
-and realize_metas_tele(c : ctx, te : tele, mc : MetaMap.t(ctx)) : (tele, MetaMap.t(ctx)) = switch(te) {
+and realize_metas_tele(c : ctx, te : tele, mc : metastate) : (tele, metastate) = switch(te) {
     | EmptyTele => (EmptyTele, mc)
     | ConsP(te1, y, p) => 
         let (te1', mc1) = realize_metas_tele(c, te1, mc);
@@ -367,7 +369,7 @@ and realize_metas_tele(c : ctx, te : tele, mc : MetaMap.t(ctx)) : (tele, MetaMap
         (ConsT(te1', y, te2', t'), mc3)
 }
 
-and realize_metas_subst(c : ctx, s : subst, te : tele, mc : MetaMap.t(ctx)) : (subst, MetaMap.t(ctx)) = switch(s, te) {
+and realize_metas_subst(c : ctx, s : subst, te : tele, mc : metastate) : (subst, metastate) = switch(s, te) {
     | (EmptySubst, EmptyTele) => (EmptySubst, mc)
     | (s, ConsP(te', _, _)) => realize_metas_subst(c, s, te', mc)
     | (ConsSubst(s', y, arg_names, t), ConsT(te', _, args_te, _)) => 
@@ -377,7 +379,7 @@ and realize_metas_subst(c : ctx, s : subst, te : tele, mc : MetaMap.t(ctx)) : (s
     | _ => failwith("realize_metas_subst misaligned")
 }
 
-let rec realize_metas_ctx(c : ctx, mc : MetaMap.t(ctx)) : (ctx, MetaMap.t(ctx)) = switch(c) {
+let rec realize_metas_ctx(c : ctx, mc : metastate) : (ctx, metastate) = switch(c) {
     | Empty => (Empty, mc)
     | Cons(c, te) => 
         let (c', mc1) = realize_metas_ctx(c, mc);
@@ -385,7 +387,7 @@ let rec realize_metas_ctx(c : ctx, mc : MetaMap.t(ctx)) : (ctx, MetaMap.t(ctx)) 
         (Cons(c', te'), mc2)
 }
 
-let realize_metas_judgment(J(c, p) : judgment, mc : MetaMap.t(ctx)) : (judgment, MetaMap.t(ctx)) = {
+let realize_metas_judgment(J(c, p) : judgment, mc : metastate) : (judgment, metastate) = {
     let (c', mc1) = realize_metas_ctx(c, mc);
     let (p', mc2) = realize_metas_tm(c, p, mc1);
     (J(c', p'), mc2)
@@ -556,6 +558,7 @@ let rec arity_check(c : ctx, t : tm, mcs : MetaMap.t(ctx)) : bool = switch(t) {
     | Meta(_, None) => true
     | Nonsense => true
 }
+
 and arity_check_tele(c : ctx, te : tele, ms : MetaMap.t(ctx)) : bool = switch(te) {
     | EmptyTele => true 
     | ConsP(te1, _, p) => arity_check_tele(c, te1, ms) && arity_check(c, p, ms)
