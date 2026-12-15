@@ -707,7 +707,7 @@ let rec check_primitive(s, r, p) = switch(p) {
     | ArrowForm(ds) => 
         let-& s = (s, arrange(arrow_formation(s), r));
         check_demos(s, ds)
-    | _ => failwith("Todo")
+    | _ => failwith("todo: more check_primitive cases")
 }
 
 and given(s : t, r, dte : surface_demo_tele, d) : demo_result = {

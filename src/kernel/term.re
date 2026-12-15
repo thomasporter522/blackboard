@@ -500,9 +500,22 @@ let rec wkn_ctx(n : int, c : ctx) : Option.t(ctx) = switch(c) {
     | _ => failwith("invalid argument")
 }
 
+// precondition: n >= 0
+let rec insertn_ctx(n : int, te : tele, c : ctx) : Option.t(ctx) = switch(c) {
+    | c' when n == 0 => Some(Cons(c', te))
+    | Cons(c', cte) when n > 0 =>
+        switch(insertn_ctx(n-1, te, c')) {
+        | None => None 
+        | Some(c'') => Some(Cons(c'', cte))
+        }
+    | Empty => None
+    | _ => failwith("invalid argument")
+}
+
 let rec arity_equiv_tele(te1 : tele, te2 : tele) : bool = switch(te1, te2) {
     | (EmptyTele, EmptyTele) => true 
-    | (ConsP(te1', _, _), ConsP(te2', _, _)) => arity_equiv_tele(te1', te2')
+    | (ConsP(te1', _, _), te2) => arity_equiv_tele(te1', te2)
+    | (te1, ConsP(te2', _, _)) => arity_equiv_tele(te1, te2')
     | (ConsT(te1', _, te3, _), ConsT(te2', _, te4, _)) => arity_equiv_tele(te3, te4) && arity_equiv_tele(te1', te2')
     | _ => false
 }
@@ -513,16 +526,19 @@ let rec arity_equiv_ctx(c1 : ctx, c2 : ctx) : bool = switch(c1, c2) {
     | _ => false
 }
 
-let rec arity_check_stack(c : ctx, ms : meta_stack, c_original : ctx) : bool = switch(ms, c) {
-    | (Empty, c) => arity_equiv_ctx(c, c_original)
-    | (Wkn(n, ms'), c) => 
-        switch(wkn_ctx(n, c)) {
-        | None => false 
-        | Some(c') => arity_check_stack(c', ms', c_original)
-        }
-    | (Subn(n, s, ms'), c) => failwith("todo")
-}
+let rec tele_of_subst_args(args) = switch(args) {
+    | EmptySubstArgs => EmptyTele 
+    | ConsSubstArgs(xs, x, xxs) => ConsT(tele_of_subst_args(xs), x, tele_of_subst_args(xxs), Nonsense)
+};
 
+let rec tele_of_subst(s : subst) = switch(s) {
+    | EmptySubst => EmptyTele 
+    | ConsSubst(s, z, args, _) => ConsT(tele_of_subst(s), z, tele_of_subst_args(args), Nonsense)
+};
+
+// checks that each application in [t] is of the correct arity according to [c],
+// AND that every meta in [t] appears in [mcs],
+// AND that the accumulated substitution on every meta in [t] can apply to the original context of that meta
 let rec arity_check(c : ctx, t : tm, mcs : MetaMap.t(ctx)) : bool = switch(t) {
     | Prop => true
     | Typ => true
@@ -535,7 +551,7 @@ let rec arity_check(c : ctx, t : tm, mcs : MetaMap.t(ctx)) : bool = switch(t) {
         }
     | Meta(ms, Some(m)) => switch(MetaMap.find_opt(m, mcs)) {
         | None => false 
-        | Some(c_original) => arity_check_stack(c, ms, c_original)
+        | Some(c_original) => arity_check_stack(c, ms, c_original, mcs)
     }
     | Meta(_, None) => true
     | Nonsense => true
@@ -554,6 +570,25 @@ and arity_check_subst(c : ctx, s : subst, te : tele, ms : MetaMap.t(ctx)) : bool
         arity_check_relation_args(args_tele, args) &&
         arity_check_subst(c, s', te', ms)
     | _ => false
+}
+
+and arity_check_stack(c : ctx, ms : meta_stack, c_original : ctx, mcs : MetaMap.t(ctx)) : bool = switch(ms, c) {
+    | (Empty, c) => arity_equiv_ctx(c, c_original)
+    | (Wkn(n, ms'), c) => 
+        switch(wkn_ctx(n, c)) {
+        | None => false 
+        | Some(c') => arity_check_stack(c', ms', c_original, mcs)
+        }
+    | (Subn(n, s, ms'), c) =>
+        let te = tele_of_subst(s);
+        if(!arity_check_subst(c, s, te, mcs)) { 
+            false 
+        } else {
+            switch(insertn_ctx(n, te, c)) {
+            | None => false 
+            | Some(c') => arity_check_stack(c', ms', c_original, mcs)
+            }
+        }
 }
 
 let rec arity_check_ctx(c : ctx, ms : MetaMap.t(ctx)) : bool = switch(c) {

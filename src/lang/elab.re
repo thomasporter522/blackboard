@@ -38,7 +38,6 @@ let rec rename_tele_with_subst_args(te : tele, args : surface_subst_args) : resu
     | _ => Error("argument arity error")
 }
 
-
 let rec tm_of_surface (c : ctx, t : surface_tm) : (tm, list(ranged_error)) = switch(t) {
     | SurfaceProp(_) => (Prop, [])
     | SurfaceTyp(_) => (Typ, [])

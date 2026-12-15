@@ -44,10 +44,6 @@ let arrow_prec = (11, 10)
 let ap_prec = (20, 21)
 let comma_prec = (5, 6)
 
-let rec tele_of_subst_args(args) = switch(args) {
-    | EmptySubstArgs => EmptyTele 
-    | ConsSubstArgs(xs, x, xxs) => ConsT(tele_of_subst_args(xs), x, tele_of_subst_args(xxs), Nonsense)
-};
 
 let rec prec_string_of_term(lp: int, rp : int, c : ctx, outer_a : tm) : string = {
     switch(outer_a) {
