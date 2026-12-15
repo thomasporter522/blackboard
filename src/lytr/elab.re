@@ -47,14 +47,14 @@ let rec elab_id_list(t: Language.abstract_term) = switch(t) {
     | _ => ([], [err("Invalid variable", whole_range(t))])
 }
 
-and elab_subst_entry_lhs(t : Language.abstract_term) : (Option.t((Term.name, Term.subst_args)), list(error)) = {
+and elab_subst_entry_lhs(t : Language.abstract_term) : (Option.t((Term.name, Term.surface_subst_args)), list(error)) = {
     switch(t) {
-    | Atom(Ident(z), _) => (Some((Name(z), EmptySubstArgs)), [])
+    | Atom(Ident(z), _) => (Some((Name(z), EmptySurfaceSubstArgs)), [])
     | Ap(_, t, _, Atom(Ident(arg), _)) => 
         let* t' = elab_subst_entry_lhs(t);
         switch(t') {
         | None => (None, [])
-        | Some((z, args)) => (Some((z, Term.ConsSubstArgs(args, Name(arg)))), [])
+        | Some((z, args)) => (Some((z, Term.ConsSurfaceSubstArgs(args, Name(arg)))), [])
         }
     | _ => (None, [err("Invalid substitution LHS", whole_range(t))])
     }
@@ -72,7 +72,7 @@ and elab_subst_entry(t : Language.abstract_term) : (Option.t(Term.surface_subst_
         }
     | _ => 
         let* t' = elab_term(t);
-        (Some(Term.SurfaceSubstEntry(Name("_"), EmptySubstArgs, t')), [])
+        (Some(Term.SurfaceSubstEntry(Name("_"), EmptySurfaceSubstArgs, t')), [])
     }
 }
 

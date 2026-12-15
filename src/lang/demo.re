@@ -2,6 +2,7 @@ open Kernel.Term
 open Kernel.Deriv.PartialDerivation
 open Kernel.Deriv
 open Kernel.Print
+open Elab
 
 let probe(s: t) = print_endline("CTX:\n" ++ string_of_goal_ctx(s) ++ "\nGOAL:\n" ++ string_of_goal_type(s));
 let probes(s: t) = print_endline("CTX:\n" ++ string_of_goal_ctx(s) ++ "\nGOAL:\n" ++ string_of_goal_types(s));
@@ -40,7 +41,7 @@ and surface_demo_tele =
 and surface_demo_subst = 
     | EmptySurfaceDemoSubst
     | ConsSurfaceDemoD(surface_demo_subst, demo)
-    | ConsSurfaceDemoS(range, surface_demo_subst, name, subst_args, surface_tm)
+    | ConsSurfaceDemoS(range, surface_demo_subst, name, surface_subst_args, surface_tm)
 
 and demo = 
     | Hole(range)
@@ -250,11 +251,11 @@ let rec split_demo_subst(c : ctx, te : tele, dsub : surface_demo_subst) : ((subs
     | (ConsP(te', _, _), ConsSurfaceDemoD(dsub', d)) => 
         let** (sub, ds) = split_demo_subst(c, te', dsub');
         ((sub, ds @ [d]), [])
-    | (ConsT(te', _, args_te, _), ConsSurfaceDemoS(r, dsub', z, args, p)) =>
+    | (ConsT(te', _, args_te, _), ConsSurfaceDemoS(r, dsub', z, sargs, p)) =>
         let** (sub, ds) = split_demo_subst(c, te', dsub');
-        switch(rename_tele_with_subst_args(args_te, args)) {
+        switch(rename_tele_with_subst_args(args_te, sargs)) {
         | Error(_) => failwith("split_demo_subst misalignment")
-        | Ok(args_te') => 
+        | Ok((args_te', args)) => 
             let** p' = Elab.tm_of_surface(Cons(c, args_te'), p);
             ((ConsSubst(sub, z, args, p'), ds @ [Obvious(r)]), [])
         }
@@ -334,10 +335,10 @@ let rec infer_typ(c : ctx, a : tm) : result(tm, error) = switch(a) {
     | Prop => Ok(Typ)
     | Typ => Ok(Typ)
     | In(_) => Ok(Prop)
-    | Arrow(te, t) => 
+    | Arrow(te, t) =>
         let* i = infer_typ(Cons(c, te), t);
         Ok(i)
-    | Ap(x, su) => 
+    | Ap(x, su) =>
         let* (_, t) = lookup_index_term(c, x);
         Ok(sub(su, t))
     | Meta(_) => Error("Inferring from meta")
@@ -747,7 +748,7 @@ and check(s : t, r : range) : demo_result = {
         let-& a_ty = (s, arrange(infer_typ(c, a), r));
         let-& s = (s, arrange(in_formation(s, a_ty), r));
         check_demos(s, [Obvious(r), Obvious(r)])
-    | In(Arrow(te, _), _) => 
+    | In(Arrow(te, _), _) =>
         let rec count_valid_tele(te : tele) = switch(te) {
             | EmptyTele => 0
             | ConsP(te1, _, _) => count_valid_tele(te1) + 1

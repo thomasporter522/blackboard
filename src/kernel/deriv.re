@@ -8,11 +8,15 @@ module PartialDerivation : {
     let verify : (t, judgment) => bool;
     let complete : t => bool;
     let focused : t => result(judgment, error);
+    let goal : t => judgment;
+    let goal_tuple : t => (ctx, tm);
+    let goal_ctx : t => ctx;
+    let goal_prop : t => tm;
 
     let skip : t => result(t, error);
     let swap : t => result(t, error);
 
-    let fresh_meta : t => (t, meta)
+    let fresh_meta : (t, ctx) => (t, meta)
     let solve_meta : (t, meta, tm) => result(t, error)
 
     let weaken : (t, tm) => result(t, error);
@@ -32,17 +36,17 @@ module PartialDerivation : {
     // invariant: all terms have correct arities
     type t = {
         solved_metas : MetaMap.t(tm),
-        unsolved_metas : MetaSet.t,
+        unsolved_metas : MetaMap.t(ctx),
         skipped : list(judgment),
         focused : list(judgment),
         root : judgment,
     }
 
     let init (j : judgment) : result(t, error) = {
-        if(!arity_check_judgment(j)) {
+        if(!arity_check_judgment(j, MetaMap.empty)) {
             Error("Malformed judgment")
         } else {
-            let (goal, ms) = realize_metas_judgment(j, MetaSet.empty);
+            let (goal, ms) = realize_metas_judgment(j, MetaMap.empty);
             Ok({
                 solved_metas : MetaMap.empty,
                 unsolved_metas : ms,
@@ -67,6 +71,14 @@ module PartialDerivation : {
             | [] => Error("nothing focused")
         }
     }
+    let goal(s : t) : judgment = Result.get_ok(focused(s));
+    let goal_tuple(s : t) : (ctx, tm) = {
+        let J(c, goal) = goal(s);
+        (c, goal)
+    }
+    let goal_ctx(s : t) : ctx = ctx_of_judgment(goal(s));
+    let goal_prop(s : t) : tm = type_of_judgment(goal(s));
+
 
     let skip (s : t) : result(t, error) = {
         switch(s.focused) {
@@ -88,23 +100,20 @@ module PartialDerivation : {
         }
     }
 
-    let fresh_meta (s : t) : (t, meta) = {
-        let m = Meta.mint(MetaMap.cardinal(s.solved_metas) + MetaSet.cardinal(s.unsolved_metas));
+    let fresh_meta (s : t, c : ctx) : (t, meta) = {
+        let m = Meta.mint(MetaMap.cardinal(s.solved_metas) + MetaMap.cardinal(s.unsolved_metas));
         let s' = {...s,
-            unsolved_metas: MetaSet.add(m, s.unsolved_metas),
+            unsolved_metas: MetaMap.add(m, c, s.unsolved_metas),
         };
         (s', m)
     }
 
     let solve_meta (s : t, m : meta, t : tm) : result(t, error) = {
-        try {
-            let unsolved_metas = MetaSet.remove(m, s.unsolved_metas);
-            let t = solve_meta_tm(s.solved_metas, t);
-            if(!MetaSet.mem(m, s.unsolved_metas)) {
-                Error("Unknown has already been solved")
-            } else if(!contains_only_metas(unsolved_metas, t)) {
-                Error("Solution contains unknowns that have already been solved")
-            } else {
+        let unsolved_metas = MetaMap.remove(m, s.unsolved_metas);
+        switch(MetaMap.find_opt(m, s.unsolved_metas)) {
+        | None =>  Error("Unknown has already been solved")
+        | Some(m_ctx) => 
+            if(arity_check(m_ctx, t, unsolved_metas)) {
                 let sol = MetaMap.of_list([(m, t)]);
                 let solved_metas_updated = MetaMap.map(solve_meta_tm(sol), s.solved_metas);
                 let solved_metas = MetaMap.add(m, t, solved_metas_updated);
@@ -116,9 +125,9 @@ module PartialDerivation : {
                     skipped, 
                     focused,
                 })
+            } else {
+                Error("Malformed solution")
             }
-        } {
-        | _ => Error("malformed solution")
         }
     }
 
@@ -132,22 +141,31 @@ module PartialDerivation : {
         }
     }
 
-    let weaken (s : t, ty : tm) : result(t, error) = refine(s, j => {
-        let ty = solve_meta_tm(s.solved_metas, ty);
+    let weaken (s : t, p : tm) : result(t, error) = refine(s, j => {
         switch(j) {
-        | J(Cons(c, _), ty_goal) when equiv(ty_goal, wk(ty)) => Ok([J(c, ty)])
+        | J(Cons(c, _), p_goal) => 
+            if(!arity_check(c, p, s.unsolved_metas)) {
+                Error("Malformed proposition")
+            } else {
+                let p = solve_meta_tm(s.solved_metas, p);
+                if (equiv(p_goal, wk(p))) { 
+                    Ok([J(c, p)]) 
+                } else {
+                    Error("weaken failure")
+                }
+            }
         | _ => Error("weaken failure")
         }
     })
 
     let cut (s : t, z : name, lemma : tm)  : result(t, error) = refine(s, j => {
-        let lemma = solve_meta_tm(s.solved_metas, lemma);
-        // if(!arity_check(goal_ctx(s), lemma)) {
-        //     Error("Malformed judgment")
-        // } else {
         let J(c, goal) = j;
-        Ok([J(c, lemma), J(Cons(c, ConsP(EmptyTele, z, wk(lemma))), wk(goal))])
-        // }
+        if(!arity_check(c, lemma, s.unsolved_metas)) {
+            Error("Malformed judgment")
+        } else {
+            let lemma = solve_meta_tm(s.solved_metas, lemma);
+            Ok([J(c, lemma), J(Cons(c, ConsP(EmptyTele, z, wk(lemma))), wk(goal))])
+        }
     })
 
     let hyp (s : t, i : hyp_index) : result(t, error) = refine(s, j => {
@@ -163,12 +181,16 @@ module PartialDerivation : {
 
 
     let in_formation (s : t, ty2 : tm) : result(t, error) = refine(s, j => {
-        let ty2 = solve_meta_tm(s.solved_metas, ty2);
-        switch(j) {
-        | J(c, In(In(a, ty1), Prop)) => Ok([J(c, In(ty1, Typ)), J(c, In(a, ty2))])
-        | J(_, In(In(_), _)) => Error("in_formation failure: not inhabiting prop")
-        | J(_, In(_, _)) => Error("in_formation failure: not membership of (_ : _)")
-        | _ => Error("in_formation failure")
+        if(!arity_check(ctx_of_judgment(j), ty2, s.unsolved_metas)) {
+            Error("Malformed term")
+        } else {
+            let ty2 = solve_meta_tm(s.solved_metas, ty2);
+            switch(j) {
+            | J(c, In(In(a, ty1), Prop)) => Ok([J(c, In(ty1, Typ)), J(c, In(a, ty2))])
+            | J(_, In(In(_), _)) => Error("in_formation failure: not inhabiting prop")
+            | J(_, In(_, _)) => Error("in_formation failure: not membership of (_ : _)")
+            | _ => Error("in_formation failure")
+            }
         }
     })
 
@@ -221,12 +243,18 @@ module PartialDerivation : {
     }
 
     let arrow_elimination (s : t, te : tele, p : tm, su : subst) : result(t, error) = refine(s, j => {
-        let te = solve_meta_tele(s.solved_metas, te);
-        let p = solve_meta_tm(s.solved_metas, p);
-        let su = solve_meta_subst(s.solved_metas, su);
         let J(c, ty) = j;
-        if(equiv(ty, sub(su, p))) { Ok([J(c, Arrow(te, p))] @ subst_tele(c, su, sub_tele(su, te))) } 
-        else { Error("arrow_elimination failure (doesn't match goal)") } 
+        if(!arity_check(c, Arrow(te, p), s.unsolved_metas)) {
+            Error("Malformed proposition")
+        } else if(!arity_check_subst(c, su, te, s.unsolved_metas)) {
+            Error("Malformed telescope/substitution")
+        } else {
+            let te = solve_meta_tele(s.solved_metas, te);
+            let p = solve_meta_tm(s.solved_metas, p);
+            let su = solve_meta_subst(s.solved_metas, su);
+            if(equiv(ty, sub(su, p))) { Ok([J(c, Arrow(te, p))] @ subst_tele(c, su, sub_tele(su, te))) } 
+            else { Error("arrow_elimination failure (doesn't match goal)") } 
+        }
     })
 
     let ap_formation (s : t) : result(t, error) = refine(s, j => {
@@ -255,19 +283,11 @@ module PartialDerivation : {
 open PartialDerivation
 
 
-let goal(s : t) : judgment = Result.get_ok(focused(s));
-let goal_tuple(s : t) : (ctx, tm) = {
-    let J(c, goal) = goal(s);
-    (c, goal)
-}
-let goal_ctx(s : t) : ctx = ctx_of_judgment(goal(s));
-let goal_type(s : t) : tm = type_of_judgment(goal(s));
-
 let string_of_goal_ctx(s : t) = string_of_ctx(goal_ctx(s));
-let string_of_goal_type(s : t) = string_of_term(goal_ctx(s), goal_type(s));
+let string_of_goal_type(s : t) = string_of_term(goal_ctx(s), goal_prop(s));
 let rec string_of_goal_types(s : t) = {
     switch(skip(s)) {
-    | Ok(s') => string_of_term(goal_ctx(s), goal_type(s)) ++ {
+    | Ok(s') => string_of_term(goal_ctx(s), goal_prop(s)) ++ {
         switch(skip(s')) {
         | Ok(_) => "\n\n > " ++ string_of_goal_types(s')
         | Error(_) => ""

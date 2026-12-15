@@ -20,9 +20,16 @@ import { blackboardTheme } from "./CodeTheme.tsx"
 const lock_size = 1;
 
 const init_text = 
-`assume 
+`construct 
 eq (A : type) (a : A) (b : A) : prop,
-refl ; (A : type, a : A) -> eq A a,
+refl ; (A : type, a : A) -> eq a a,
+subst ; (A : type, a : A, b : A) -> eq A a b -> (P (x : A) : prop) -> P a -> P b
+by
+?
+end
+assume
+eq (A : type) (a : A) (b : A) : prop,
+refl ; (A : type, a : A) -> eq A a a,
 subst ; (A : type, a : A, b : A) -> eq A a b -> (P (x : A) : prop) -> P a -> P b
 end
 ?

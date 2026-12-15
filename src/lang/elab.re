@@ -18,6 +18,27 @@ let rec names_of_tele(te : list(surface_tele_entry)) = {
     List.fold_left(f, EmptyTele, te)
 }
 
+let rec subst_args_of_tele(te : tele) : subst_args = switch(te) {
+    | EmptyTele => EmptySubstArgs
+    | ConsP(te', _, _) => subst_args_of_tele(te')
+    | ConsT(te', z, arg_te, _) => 
+        let s = subst_args_of_tele(te');
+        let arg_s = subst_args_of_tele(arg_te);
+        ConsSubstArgs(s, z, arg_s)
+}
+
+let rec rename_tele_with_subst_args(te : tele, args : surface_subst_args) : result((tele, subst_args), error) = switch(te, args) {
+    | (EmptyTele, EmptySurfaceSubstArgs) => Ok((EmptyTele, EmptySubstArgs))
+    | (ConsP(te', z, p), args) => 
+        let* (te'', s) = rename_tele_with_subst_args(te', args);
+        Ok((ConsP(te'', z, p), s));
+    | (ConsT(te', _, args_te, ty), ConsSurfaceSubstArgs(args', z)) => 
+        let* (te'', s) = rename_tele_with_subst_args(te', args');
+        Ok((ConsT(te'', z, args_te, ty), ConsSubstArgs(s, z, subst_args_of_tele(args_te))))
+    | _ => Error("argument arity error")
+}
+
+
 let rec tm_of_surface (c : ctx, t : surface_tm) : (tm, list(ranged_error)) = switch(t) {
     | SurfaceProp(_) => (Prop, [])
     | SurfaceTyp(_) => (Typ, [])
@@ -72,7 +93,7 @@ and subst_of_surface_rev(c : ctx, s : list(surface_subst_entry), te : tele) : (O
         let** s'' = subst_of_surface_rev(c, s', te');
         switch(rename_tele_with_subst_args(args_te, args)) {
         | Error(_) => (None, [])
-        | Ok(args_te') => 
+        | Ok((args_te', args)) => 
             let** t' = tm_of_surface(Cons(c, args_te'), t);
             let s4 : Option.t(subst) = {
                 Option.bind(s'', s3 =>

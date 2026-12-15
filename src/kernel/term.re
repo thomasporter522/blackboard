@@ -9,16 +9,16 @@ type range = (int, int)
 type hyp_index = HypIndex(int, int)
 type term_index = Index(int, int)
 
-type subst_args = 
-    | EmptySubstArgs 
-    | ConsSubstArgs(subst_args, name)
+type surface_subst_args = 
+    | EmptySurfaceSubstArgs 
+    | ConsSurfaceSubstArgs(surface_subst_args, name)
 
 type surface_tele_entry = 
     | SurfaceTeleEntryP(name, surface_tm)
     | SurfaceTeleEntryT(list(name), list(surface_tele_entry), surface_tm)
 
 and surface_subst_entry = 
-    | SurfaceSubstEntry(name, subst_args, surface_tm)
+    | SurfaceSubstEntry(name, surface_subst_args, surface_tm)
 
 and surface_tm =
     | SurfaceProp(range)
@@ -28,6 +28,10 @@ and surface_tm =
     | SurfaceAp(range, name, list(surface_subst_entry))
     | SurfaceMeta(range)
     | SurfaceNonsense;
+
+type subst_args = 
+    | EmptySubstArgs 
+    | ConsSubstArgs(subst_args, name, subst_args)
 
 type meta_stack = 
     | Empty 
@@ -99,7 +103,7 @@ and equiv_tele(a1 : tele, a2 : tele) : bool = switch(a1, a2) {
 
 and equiv_subst_arg(xs1, xs2): bool = switch(xs1, xs2) {
     | (EmptySubstArgs, EmptySubstArgs) => true 
-    | (ConsSubstArgs(xs1', _), ConsSubstArgs(xs2', _)) => equiv_subst_arg(xs1', xs2')
+    | (ConsSubstArgs(xs1', _, xs3), ConsSubstArgs(xs2', _, xs4)) => equiv_subst_arg(xs3, xs4) && equiv_subst_arg(xs1', xs2')
     | (EmptySubstArgs, _)
     | (ConsSubstArgs(_), _) => false
 }
@@ -143,6 +147,9 @@ let wk_tele = wkn_tele(0)
 //     | (Empty, _) | (Cons(_), _) => false
 // }
 
+
+// transforms [t] according to the substitution [s] acting on the [n]th index block (the [n]th telescope in the context)
+// precondition: [t] is well-formed in a context [c] with [n]th block (telescope) compatible with [s]
 let rec subn(n : int, s : subst, t : tm) = switch(t) {
     | Prop => Prop
     | Typ => Typ
@@ -159,9 +166,10 @@ let rec subn(n : int, s : subst, t : tm) = switch(t) {
     | Nonsense => Nonsense
 }
 
-and sub_ap(s : subst, y : int, s1' : subst) = switch(s, y) {
-    | (ConsSubst(_, _, _, t), 0) => sub(s1', t)
-    | (ConsSubst(s', _, _, _), y) => sub_ap(s', y-1, s1')
+// builds a term given by instantiating [s]@[y] with children supplied by [args]
+and sub_ap(s : subst, y : int, args : subst) = switch(s, y) {
+    | (ConsSubst(_, _, _, t), 0) => sub(args, t)
+    | (ConsSubst(s', _, _, _), y) => sub_ap(s', y-1, args)
     | (EmptySubst, _) => failwith("Misaligned sub_ap")
 }
 
@@ -186,7 +194,7 @@ let sub_tele = subn_tele(0)
 let rec compatible_args(args , te) : bool = switch(args, te) {
     | (EmptySubstArgs, EmptyTele) => true
     | (args, ConsP(te', _, _)) => compatible_args(args, te')
-    | (ConsSubstArgs(args', _), ConsT(te', _, _, _)) => compatible_args(args', te')
+    | (ConsSubstArgs(args', _, arg_args), ConsT(te', _, arg_te, _)) => compatible_args(arg_args, arg_te) && compatible_args(args', te')
     | _ => false
 }
 
@@ -316,120 +324,103 @@ let type_of_judgment (j : judgment) : tm = {
     p
 }
 
-let rec rename_tele_with_subst_args(te : tele, args : subst_args) : result(tele, error) = switch(te, args) {
-    | (EmptyTele, EmptySubstArgs) => Ok(EmptyTele)
-    | (ConsP(te', z, p), args) => 
-        let* te'' = rename_tele_with_subst_args(te', args);
-        Ok(ConsP(te'', z, p));
-    | (ConsT(te', _, args_te, ty), ConsSubstArgs(args', z)) => 
-        let* te'' = rename_tele_with_subst_args(te', args');
-        Ok(ConsT(te'', z, args_te, ty))
-    | _ => Error("argument arity error")
-}
-
-
 module MetaMap = Map.Make(Meta);
 module MetaSet = Set.Make(Meta);
 
-let rec realize_metas_tm(t : tm, mc : MetaSet.t) : (tm, MetaSet.t) = switch(t) {
+// precondition: [t] has correct arity in [c]
+let rec realize_metas_tm(c : ctx, t : tm, mc : MetaMap.t(ctx)) : (tm, MetaMap.t(ctx)) = switch(t) {
     | Prop => (Prop, mc)
     | Typ => (Typ, mc)
     | In(t1, t2) => 
-        let (t1', mc1) = realize_metas_tm(t1, mc);
-        let (t2', mc2) = realize_metas_tm(t2, mc1);
+        let (t1', mc1) = realize_metas_tm(c, t1, mc);
+        let (t2', mc2) = realize_metas_tm(c, t2, mc1);
         (In(t1', t2'), mc2)
     | Arrow(te, t1) =>
-        let (te', mc1) = realize_metas_tele(te, mc);
-        let (t1', mc2) = realize_metas_tm(t1, mc1);
+        let (te', mc1) = realize_metas_tele(Cons(c, te), te, mc);
+        let (t1', mc2) = realize_metas_tm(Cons(c, te), t1, mc1);
         (Arrow(te', t1'), mc2)
     | Ap(x, s1) =>
-        let (s1', mc1) = realize_metas_subst(s1, mc);
-        (Ap(x, s1'), mc1)
+        switch(lookup_index_term(c, x)) {
+        | Error(_) => failwith("realize_metas_tm unbound") 
+        | Ok((te, _)) => 
+            let (s1', mc1) = realize_metas_subst(c, s1, te, mc);
+            (Ap(x, s1'), mc1)
+        }
     | Meta(ms, Some(m)) => (Meta(ms, Some(m)), mc)
-    | Meta(ms, None) => 
-        let (ms', mc1) = realize_metas_meta_stack(ms, mc);
-        let new_meta = Meta.mint(MetaSet.cardinal(mc1));
-        let mc2 = MetaSet.add(new_meta, mc1);
-        (Meta(ms', Some(new_meta)), mc2)
+    | Meta(_, None) => 
+        let new_meta = Meta.mint(MetaMap.cardinal(mc));
+        let mc2 = MetaMap.add(new_meta, c, mc);
+        (Meta(Empty, Some(new_meta)), mc2)
     | Nonsense => (Nonsense, mc)
 }
 
-and realize_metas_tele(te : tele, mc : MetaSet.t) : (tele, MetaSet.t) = switch(te) {
+and realize_metas_tele(c : ctx, te : tele, mc : MetaMap.t(ctx)) : (tele, MetaMap.t(ctx)) = switch(te) {
     | EmptyTele => (EmptyTele, mc)
     | ConsP(te1, y, p) => 
-        let (te1', mc1) = realize_metas_tele(te1, mc);
-        let (p', mc2) = realize_metas_tm(p, mc1);
+        let (te1', mc1) = realize_metas_tele(c, te1, mc);
+        let (p', mc2) = realize_metas_tm(c, p, mc1);
         (ConsP(te1', y, p'), mc2)
     | ConsT(te1, y, te2, t) =>
-        let (te1', mc1) = realize_metas_tele(te1, mc);
-        let (te2', mc2) = realize_metas_tele(te2, mc1);
-        let (t', mc3) = realize_metas_tm(t, mc2);
+        let (te1', mc1) = realize_metas_tele(c, te1, mc);
+        let (te2', mc2) = realize_metas_tele(Cons(c, te2), te2, mc1);
+        let (t', mc3) = realize_metas_tm(Cons(c, te2), t, mc2);
         (ConsT(te1', y, te2', t'), mc3)
 }
 
-and realize_metas_subst(s : subst, mc : MetaSet.t) : (subst, MetaSet.t) = switch(s) {
-    | EmptySubst => (EmptySubst, mc)
-    | ConsSubst(s', y, arg_names, t) => 
-        let (s'', mc1) = realize_metas_subst(s', mc);
-        let (t', mc2) = realize_metas_tm(t, mc1);
+and realize_metas_subst(c : ctx, s : subst, te : tele, mc : MetaMap.t(ctx)) : (subst, MetaMap.t(ctx)) = switch(s, te) {
+    | (EmptySubst, EmptyTele) => (EmptySubst, mc)
+    | (s, ConsP(te', _, _)) => realize_metas_subst(c, s, te', mc)
+    | (ConsSubst(s', y, arg_names, t), ConsT(te', _, args_te, _)) => 
+        let (s'', mc1) = realize_metas_subst(c, s', te', mc);
+        let (t', mc2) = realize_metas_tm(Cons(c, args_te), t, mc1);
         (ConsSubst(s'', y, arg_names, t'), mc2)
+    | _ => failwith("realize_metas_subst misaligned")
 }
 
-and realize_metas_meta_stack(ms : meta_stack, mc : MetaSet.t) : (meta_stack, MetaSet.t) = switch(ms) {
-    | Empty => (Empty, mc)
-    | Wkn(n, ms) => 
-        let (ms', mc1) = realize_metas_meta_stack(ms, mc);
-        (Wkn(n, ms'), mc1)
-    | Subn(n, s, ms) =>
-        let (s', mc1) = realize_metas_subst(s, mc);
-        let (ms', mc2) = realize_metas_meta_stack(ms, mc1);
-        (Subn(n, s', ms'), mc2)
-}
-
-let rec realize_metas_ctx(c : ctx, mc : MetaSet.t) : (ctx, MetaSet.t) = switch(c) {
+let rec realize_metas_ctx(c : ctx, mc : MetaMap.t(ctx)) : (ctx, MetaMap.t(ctx)) = switch(c) {
     | Empty => (Empty, mc)
     | Cons(c, te) => 
         let (c', mc1) = realize_metas_ctx(c, mc);
-        let (te', mc2) = realize_metas_tele(te, mc1);
+        let (te', mc2) = realize_metas_tele(Cons(c, te), te, mc1);
         (Cons(c', te'), mc2)
 }
 
-let realize_metas_judgment(J(c, p) : judgment, mc : MetaSet.t) : (judgment, MetaSet.t) = {
+let realize_metas_judgment(J(c, p) : judgment, mc : MetaMap.t(ctx)) : (judgment, MetaMap.t(ctx)) = {
     let (c', mc1) = realize_metas_ctx(c, mc);
-    let (p', mc2) = realize_metas_tm(p, mc1);
+    let (p', mc2) = realize_metas_tm(c, p, mc1);
     (J(c', p'), mc2)
 }
 
-let meta_opt_mem(m : Option.t(meta), ms : MetaSet.t) : bool = switch(m) {
+let meta_opt_mem(m : Option.t(meta), ms : MetaMap.t(ctx)) : bool = switch(m) {
     | None => true 
-    | Some(m) => MetaSet.mem(m, ms)
+    | Some(m) => MetaMap.mem(m, ms)
 }
 
-let rec contains_only_metas(ms : MetaSet.t, t : tm) : bool = switch(t) {
-    | Prop => true
-    | Typ => true
-    | In(t1, t2) => contains_only_metas(ms, t1) && contains_only_metas(ms, t2)
-    | Arrow(te, t1) => contains_only_metas_tele(ms, te) && contains_only_metas(ms, t1)
-    | Ap(_, s1) => contains_only_metas_subst(ms, s1)
-    | Meta(mstack, m) => contains_only_metas_meta_stack(ms, mstack) && meta_opt_mem(m, ms)
-    | Nonsense => true
-}
-and contains_only_metas_meta_stack(ms : MetaSet.t, mstack : meta_stack) : bool = switch(mstack) {
-    | Empty => true
-    | Wkn(_, mstack) => contains_only_metas_meta_stack(ms, mstack)
-    | Subn(_, s, mstack) => contains_only_metas_subst(ms, s) && contains_only_metas_meta_stack(ms, mstack)
-}
+// let rec contains_only_metas(ms : MetaMap.t(ctx), t : tm) : bool = switch(t) {
+//     | Prop => true
+//     | Typ => true
+//     | In(t1, t2) => contains_only_metas(ms, t1) && contains_only_metas(ms, t2)
+//     | Arrow(te, t1) => contains_only_metas_tele(ms, te) && contains_only_metas(ms, t1)
+//     | Ap(_, s1) => contains_only_metas_subst(ms, s1)
+//     | Meta(mstack, m) => contains_only_metas_meta_stack(ms, mstack) && meta_opt_mem(m, ms)
+//     | Nonsense => true
+// }
+// and contains_only_metas_meta_stack(ms : MetaMap.t(ctx), mstack : meta_stack) : bool = switch(mstack) {
+//     | Empty => true
+//     | Wkn(_, mstack) => contains_only_metas_meta_stack(ms, mstack)
+//     | Subn(_, s, mstack) => contains_only_metas_subst(ms, s) && contains_only_metas_meta_stack(ms, mstack)
+// }
 
-and contains_only_metas_tele(ms : MetaSet.t, te : tele) : bool = switch(te) {
-    | EmptyTele => true 
-    | ConsP(te1, _, p) => contains_only_metas_tele(ms, te1) && contains_only_metas(ms, p)
-    | ConsT(te1, _, te2, t) =>contains_only_metas_tele(ms, te1) && contains_only_metas_tele(ms, te2) && contains_only_metas(ms, t)
-}
+// and contains_only_metas_tele(ms : MetaMap.t(ctx), te : tele) : bool = switch(te) {
+//     | EmptyTele => true 
+//     | ConsP(te1, _, p) => contains_only_metas_tele(ms, te1) && contains_only_metas(ms, p)
+//     | ConsT(te1, _, te2, t) =>contains_only_metas_tele(ms, te1) && contains_only_metas_tele(ms, te2) && contains_only_metas(ms, t)
+// }
 
-and contains_only_metas_subst(ms : MetaSet.t, s : subst) : bool = switch(s) {
-    | EmptySubst => true 
-    | ConsSubst(s', _, _, t) => contains_only_metas_subst(ms, s') && contains_only_metas(ms, t)
-}
+// and contains_only_metas_subst(ms : MetaMap.t(ctx), s : subst) : bool = switch(s) {
+//     | EmptySubst => true 
+//     | ConsSubst(s', _, _, t) => contains_only_metas_subst(ms, s') && contains_only_metas(ms, t)
+// }
 
 let rec apply_stack(ms : meta_stack, t : tm) : tm = switch(ms) {
     | Empty => t 
@@ -492,44 +483,83 @@ let (let**) (f : ('a, list('b)), b : 'a => ('c, list('b))) : ('c, list('b)) = {
 let rec arity_check_relation_args(te : tele, s : subst_args) : bool = switch(te, s) {
     | (EmptyTele, EmptySubstArgs) => true 
     | (ConsP(te', _, _), s) => arity_check_relation_args(te', s)
-    | (ConsT(te', _, _, _), ConsSubstArgs(s', _)) =>
-        arity_check_relation_args(te', s')
+    | (ConsT(te', _, arg_te, _), ConsSubstArgs(s', _, arg_args)) =>
+        arity_check_relation_args(te', s') && arity_check_relation_args(arg_te, arg_args)
     | _ => false
 }
 
-let rec arity_check(c : ctx, t : tm) : bool = switch(t) {
+// precondition: n >= 0
+let rec wkn_ctx(n : int, c : ctx) : Option.t(ctx) = switch(c) {
+    | Empty => None 
+    | Cons(c', _) when n == 0 => Some(c')
+    | Cons(c', te) when n > 0 =>
+        switch(wkn_ctx(n-1, c')) {
+        | None => None 
+        | Some(c'') => Some(Cons(c'', te))
+        }
+    | _ => failwith("invalid argument")
+}
+
+let rec arity_equiv_tele(te1 : tele, te2 : tele) : bool = switch(te1, te2) {
+    | (EmptyTele, EmptyTele) => true 
+    | (ConsP(te1', _, _), ConsP(te2', _, _)) => arity_equiv_tele(te1', te2')
+    | (ConsT(te1', _, te3, _), ConsT(te2', _, te4, _)) => arity_equiv_tele(te3, te4) && arity_equiv_tele(te1', te2')
+    | _ => false
+}
+
+let rec arity_equiv_ctx(c1 : ctx, c2 : ctx) : bool = switch(c1, c2) {
+    | (Empty, Empty) => true 
+    | (Cons(c1', te1), Cons(c2', te2)) => arity_equiv_tele(te1, te2) && arity_equiv_ctx(c1', c2') 
+    | _ => false
+}
+
+let rec arity_check_stack(c : ctx, ms : meta_stack, c_original : ctx) : bool = switch(ms, c) {
+    | (Empty, c) => arity_equiv_ctx(c, c_original)
+    | (Wkn(n, ms'), c) => 
+        switch(wkn_ctx(n, c)) {
+        | None => false 
+        | Some(c') => arity_check_stack(c', ms', c_original)
+        }
+    | (Subn(n, s, ms'), c) => failwith("todo")
+}
+
+let rec arity_check(c : ctx, t : tm, mcs : MetaMap.t(ctx)) : bool = switch(t) {
     | Prop => true
     | Typ => true
-    | In(a1, a2) => arity_check(c, a1) && arity_check(c, a2)
-    | Arrow(te, t1) => arity_check_tele(Cons(c, te), te) && arity_check(Cons(c, te), t1)
+    | In(a1, a2) => arity_check(c, a1, mcs) && arity_check(c, a2, mcs)
+    | Arrow(te, t1) => arity_check_tele(Cons(c, te), te, mcs) && arity_check(Cons(c, te), t1, mcs)
     | Ap(i, s1) => 
         switch(lookup_index_term(c, i)) {
         | Error(_) => false 
-        | Ok((te, _)) => arity_check_subst(c, s1, te)
+        | Ok((te, _)) => arity_check_subst(c, s1, te, mcs)
         }
-    | Meta(_) => true
+    | Meta(ms, Some(m)) => switch(MetaMap.find_opt(m, mcs)) {
+        | None => false 
+        | Some(c_original) => arity_check_stack(c, ms, c_original)
+    }
+    | Meta(_, None) => true
     | Nonsense => true
 }
-and arity_check_tele(c : ctx, te : tele) : bool = switch(te) {
+and arity_check_tele(c : ctx, te : tele, ms : MetaMap.t(ctx)) : bool = switch(te) {
     | EmptyTele => true 
-    | ConsP(te1, _, p) => arity_check_tele(c, te1) && arity_check(c, p)
-    | ConsT(te1, _, te2, t) => arity_check_tele(c, te1) && arity_check_tele(Cons(c, te2), te2) && arity_check(Cons(c, te2), t)
+    | ConsP(te1, _, p) => arity_check_tele(c, te1, ms) && arity_check(c, p, ms)
+    | ConsT(te1, _, te2, t) => arity_check_tele(c, te1, ms) && arity_check_tele(Cons(c, te2), te2, ms) && arity_check(Cons(c, te2), t, ms)
 }
 
-and arity_check_subst(c : ctx, s : subst, te : tele) : bool = switch(s, te) {
+and arity_check_subst(c : ctx, s : subst, te : tele, ms : MetaMap.t(ctx)) : bool = switch(s, te) {
     | (EmptySubst, EmptyTele) => true 
-    | (s, ConsP(te', _, _)) => arity_check_subst(c, s, te')
+    | (s, ConsP(te', _, _)) => arity_check_subst(c, s, te', ms)
     | (ConsSubst(s', _, args, t), ConsT(te', _, args_tele, _)) => 
-        arity_check(Cons(c, args_tele), t) &&
+        arity_check(Cons(c, args_tele), t, ms) &&
         arity_check_relation_args(args_tele, args) &&
-        arity_check_subst(c, s', te')
+        arity_check_subst(c, s', te', ms)
     | _ => false
 }
 
-let rec arity_check_ctx(c : ctx) : bool = switch(c) {
+let rec arity_check_ctx(c : ctx, ms : MetaMap.t(ctx)) : bool = switch(c) {
     | Empty => true
-    | Cons(c, te) => arity_check_ctx(c) && arity_check_tele(c, te)
+    | Cons(c, te) => arity_check_ctx(c, ms) && arity_check_tele(c, te, ms)
 }
 
-let arity_check_judgment(J(c, t) : judgment) : bool = 
-    arity_check_ctx(c) && arity_check(c, t)
+let arity_check_judgment(J(c, t) : judgment, ms : MetaMap.t(ctx)) : bool = 
+    arity_check_ctx(c, ms) && arity_check(c, t, ms)

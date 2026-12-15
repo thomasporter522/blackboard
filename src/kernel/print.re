@@ -46,7 +46,7 @@ let comma_prec = (5, 6)
 
 let rec tele_of_subst_args(args) = switch(args) {
     | EmptySubstArgs => EmptyTele 
-    | ConsSubstArgs(xs, x) => ConsT(tele_of_subst_args(xs), x, EmptyTele, Nonsense)
+    | ConsSubstArgs(xs, x, xxs) => ConsT(tele_of_subst_args(xs), x, tele_of_subst_args(xxs), Nonsense)
 };
 
 let rec prec_string_of_term(lp: int, rp : int, c : ctx, outer_a : tm) : string = {
@@ -109,7 +109,7 @@ and wrap_tele(c : ctx, te : tele) : string = "(" ++ string_of_tele(0, 0, c, te) 
 
 and string_of_subst_args(xs : subst_args) = switch(xs) {
     | EmptySubstArgs => ""
-    | ConsSubstArgs(xs', x) => string_of_subst_args(xs') ++ " " ++ string_of_name(x)
+    | ConsSubstArgs(xs', x, _) => string_of_subst_args(xs') ++ " " ++ string_of_name(x)
 }
 
 and string_of_sub(z, c, args : subst_args, t) = {
