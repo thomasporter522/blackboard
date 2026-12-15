@@ -156,7 +156,23 @@ let string_of_judgment(j : judgment) : string = {
     String.concat(",\n", c) ++ "\n" ++ bar ++ "\n" ++ s
 }
 
+let string_of_sort(s : sort, uppercase : bool) : string = switch(s) {
+    | SortName => (uppercase ? "N" : "n") ++  "ame"
+    | SortTerm => (uppercase ? "T" : "t") ++ "erm" 
+    | SortSubstLHS => (uppercase ? "N" : "n") ++ "ame with parameters"
+    | SortTeleLHS => (uppercase ? "N" : "n") ++ "ame with arguments"
+    | SortDemoEntry => (uppercase ? "A" : "a") ++ "rgument or hypothesis"
+    | SortDemo => (uppercase ? "D" : "d") ++ "emonstration"
+    | SortProgram => (uppercase ? "P" : "p") ++ "rogram"
+}
+
 let rec string_of_message(e : error) : string = switch(e) {
+    // building
+    | Missing(s) => string_of_sort(s, true) ++ " expected here"
+    | Uninterpretable(s) => "Unable to interpret this as a " ++ string_of_sort(s, false)
+    | Multiple => "Found multiple expressions where one was expected"
+    | NonVarApHead => "Only a name can be applied to arguments"
+    | ProveBlockShape => "Prove blocks must have a single hypothesis as contents"
     // scope
     | FreeVar(Name(z)) => "Unrecognized name " ++ z
     | IndexScope => "Index out of bounds"
@@ -198,8 +214,8 @@ let rec string_of_message(e : error) : string = switch(e) {
     | WrongGivens(c, te) => "Wrong givens (should be " ++ string_of_tele(0, 0, Cons(c, te), te) ++ ")"
     | InapplicableGiven => "Can only used given to prove a hypothetical"
     | InapplicableUse => "Can only instantiate a hypothetical statement"
-    | InapplicableCheck(c, p) => "Type checking failed for " ++ string_of_term(c, p)
-    | CannotCheck(c, p) => "Type checking can only prove memberships, not " ++ string_of_term(c, p)
+    | CannotCheck(c, p) => "Type checking failed for " ++ string_of_term(c, p)
+    | InapplicableCheck(c, p) => "Type checking can only prove memberships, not " ++ string_of_term(c, p)
     | GoalsRemain => "Open goals remain unproven"
     // generic
     | S(s) => s

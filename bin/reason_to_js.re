@@ -77,7 +77,7 @@ let js_parser(s : string, cursor_position : int) : parse_result = {
         List.map(f5, r.open_goals);
     };
     let f7(e : Kernel.Term.ranged_error) : error = [%js {as _; 
-        val message = Js.string(e.message);
+        val message = Js.string(Kernel.Print.string_of_error(e));
         val range = f1(e.range);
         val underline = Js.bool(true);
     }];

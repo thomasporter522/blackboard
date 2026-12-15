@@ -21,33 +21,33 @@ let consDemoTs (te : surface_demo_tele, zs, args , t, d : demo) : surface_demo_t
 
 let elab_id(t : Language.abstract_term) : (Option.t(string), list(error)) = {
     switch(t) {
-    | Atom(Hole, r) => (None, [err("Missing name", r)])
+    | Atom(Hole, r) => (None, [err(Missing(SortName), r)])
     | Atom(Ident(x), _) => (Some(x), [])
-    | _ => (None, [err("Invalid name", whole_range(t))])
+    | _ => (None, [err(Uninterpretable(SortName), whole_range(t))])
     }
 }
 
 let elab_id_span(t : Language.abstract_span) : (Option.t(string), list(error)) = {
     switch(t) {
-    | Empty(_, r) => (None, [err("Missing name", r)])
+    | Empty(_, r) => (None, [err(Missing(SortName), r)])
     | Single(_, x, _, _) => elab_id(x)
     | Multiple([], _, _) => failwith("impossible")
     | Multiple([x,..._], _, r) => 
         let* x' = elab_id(x);
-        (x', [err("Multiple names", r)])
+        (x', [err(Multiple, r)])
     }
 }
 
-let rec elab_id_list(t: Language.abstract_term) = switch(t) {
-    | Atom(Ident(x), _) => ([x], [])
-    | Ap(_, xs1, _, xs2) => 
-        let* xs1' = elab_id_list(xs1);
-        let* xs2' = elab_id_list(xs2);
-        (xs1' @ xs2', [])
-    | _ => ([], [err("Invalid variable", whole_range(t))])
-}
+// let rec elab_id_list(t: Language.abstract_term) = switch(t) {
+//     | Atom(Ident(x), _) => ([x], [])
+//     | Ap(_, xs1, _, xs2) => 
+//         let* xs1' = elab_id_list(xs1);
+//         let* xs2' = elab_id_list(xs2);
+//         (xs1' @ xs2', [])
+//     | _ => ([], [err("Invalid variable", whole_range(t))])
+// }
 
-and elab_subst_entry_lhs(t : Language.abstract_term) : (Option.t((Term.name, Term.surface_subst_args)), list(error)) = {
+let rec elab_subst_entry_lhs(t : Language.abstract_term) : (Option.t((Term.name, Term.surface_subst_args)), list(error)) = {
     switch(t) {
     | Atom(Ident(z), _) => (Some((Name(z), EmptySurfaceSubstArgs)), [])
     | Ap(_, t, _, Atom(Ident(arg), _)) => 
@@ -56,7 +56,7 @@ and elab_subst_entry_lhs(t : Language.abstract_term) : (Option.t((Term.name, Ter
         | None => (None, [])
         | Some((z, args)) => (Some((z, Term.ConsSurfaceSubstArgs(args, Name(arg)))), [])
         }
-    | _ => (None, [err("Invalid substitution LHS", whole_range(t))])
+    | _ => (None, [err(Uninterpretable(SortSubstLHS), whole_range(t))])
     }
 }
 
@@ -83,7 +83,7 @@ and elab_subst_entry_span(t : Language.abstract_span) : (Option.t(Term.surface_s
     | Multiple([], _, _) => failwith("impossible")
     | Multiple([t,..._], _, r) => 
         let* t' = elab_subst_entry(t);
-        (t', [err("Multiple arguments", r)])
+        (t', [err(Multiple, r)])
     }
 }
 
@@ -104,7 +104,7 @@ and elab_term(t : Language.abstract_term) : (Term.surface_tm, list(error)) = {
         switch(t1', t2') {
         | (Term.SurfaceAp(r, z, args), None) => (Term.SurfaceAp(r, z, args), [])
         | (Term.SurfaceAp(r, z, args), Some(t2'')) => (Term.SurfaceAp(r, z, args @ [t2'']), [])
-        | _ => (SurfaceNonsense, [err("Cannot apply a non-variable", r)])
+        | _ => (SurfaceNonsense, [err(NonVarApHead, r)])
         }
     | Infix(Arrow,_, t1, _, _, t2) => 
         let* t1' = elab_telescope(t1);
@@ -125,18 +125,18 @@ and elab_term(t : Language.abstract_term) : (Term.surface_tm, list(error)) = {
     | Witness(_)
     | Direct2(_)
     | Prefix(_) 
-    | ColonValid(_) => (SurfaceNonsense, [err("Invalid term", whole_range(t))])
+    | ColonValid(_) => (SurfaceNonsense, [err(Uninterpretable(SortTerm), whole_range(t))])
     }
 }
 
 and elab_term_span(t : Language.abstract_span) : (Term.surface_tm, list(error)) = {
     switch(t) {
-    | Empty(_, r) => (SurfaceNonsense, [err("Missing term", r)])
+    | Empty(_, r) => (SurfaceNonsense, [err(Missing(SortTerm), r)])
     | Single(_, t, _, _) => elab_term(t)
     | Multiple([], _, _) => failwith("impossible")
     | Multiple([t,..._], _, r) => 
         let* t' = elab_term(t);
-        (t', [err("Multiple terms", r)])
+        (t', [err(Multiple, r)])
     }
 }
 
@@ -158,7 +158,7 @@ and elab_demo_entry_lhs(t : Language.abstract_term) : (Option.t((list(Term.name)
         | (_, None) => (None, [])
         | (Some((zs, args1)), Some(args2)) => (Some((zs, args2(args1))), [])
         }
-    | _ => (None, [err("Invalid telescope LHS", whole_range(t))])
+    | _ => (None, [err(Uninterpretable(SortTeleLHS), whole_range(t))])
     }
 }
 
@@ -183,7 +183,7 @@ and elab_demo_entry(t : Language.abstract_term) : (Option.t(surface_demo_tele =>
     | Infix(Semicolon, r, Atom(Ident(z), _), _, _, t) => 
         let* t' = elab_term(t);
         (Some(dte => ConsSurfaceDemoP(dte, Name(z), t', Obvious(r))), [])
-    | _ => (None, [err("Invalid given", whole_range(t))])
+    | _ => (None, [err(Uninterpretable(SortDemoEntry), whole_range(t))])
     }
 }
 
@@ -194,7 +194,7 @@ and elab_demo_entry_span(t : Language.abstract_span) : (Option.t(surface_demo_te
     | Multiple([], _, _) => failwith("impossible")
     | Multiple([t,..._], _, r) => 
         let* t' = elab_demo_entry(t);
-        (t', [err("Multiple entries", r)])
+        (t', [err(Multiple, r)])
     }
 }
 
@@ -224,12 +224,12 @@ and elab_demo_tele(t : Language.abstract_term) : (Option.t(surface_demo_tele), l
 
 and elab_demo_tele_span(t : Language.abstract_span) : (Option.t(surface_demo_tele), list(error)) = {
     switch(t) {
-    | Empty(_, r) => (None, [err("Missing term", r)])
+    | Empty(_, r) => (None, [err(Missing(SortTerm), r)])
     | Single(_, t, _, _) => elab_demo_tele(t)
     | Multiple([], _, _) => failwith("impossible")
     | Multiple([t,..._], _, r) => 
         let* t' = elab_demo_tele(t);
-        (t', [err("Multiple terms", r)])
+        (t', [err(Multiple, r)])
     }
 }
 
@@ -251,12 +251,12 @@ and elab_demo_subst_entry(t : Language.abstract_term) : (Option.t(surface_demo_s
 
 and elab_demo_subst_entry_span(t : Language.abstract_span) : (Option.t(surface_demo_subst => surface_demo_subst), list(error))  = {
     switch(t) {
-    | Empty(_, r) => (None, [err("Missing term", r)])
+    | Empty(_, r) => (None, [err(Missing(SortTerm), r)])
     | Single(_, t, _, _) => elab_demo_subst_entry(t)
     | Multiple([], _, _) => failwith("impossible")
     | Multiple([t,..._], _, r) => 
         let* t' = elab_demo_subst_entry(t);
-        (t', [err("Multiple terms", r)])
+        (t', [err(Multiple, r)])
     }
 }
 
@@ -286,12 +286,12 @@ and elab_demo_subst(t : Language.abstract_term) : (Option.t(surface_demo_subst),
 
 and elab_demo_subst_span(t : Language.abstract_span) : (Option.t(surface_demo_subst), list(error)) = {
     switch(t) {
-    | Empty(_, r) => (None, [err("Missing term", r)])
+    | Empty(_, r) => (None, [err(Missing(SortTerm), r)])
     | Single(_, t, _, _) => elab_demo_subst(t)
     | Multiple([], _, _) => failwith("impossible")
     | Multiple([t,..._], _, r) => 
         let* t' = elab_demo_subst(t);
-        (t', [err("Multiple terms", r)])
+        (t', [err(Multiple, r)])
     }
 }
 
@@ -326,7 +326,7 @@ and elab_demo(t : Language.abstract_term) : (demo, list(error)) = {
         | None => (d', [])
         | Some(s'') => (Use(r, d', s''), [])
         }
-    | _ => (Nonsense(whole_range(t)), [err("Invalid demonstration", whole_range(t))])
+    | _ => (Nonsense(whole_range(t)), [err(Uninterpretable(SortDemo), whole_range(t))])
     // | Atom(Ident(x), r) => (HypProp(r, Name(x), Obvious(r)), [])
     // | Atom(Check,r) => (Tactic(r, Check, []), [])
     // | Direct2(r, d1, _, d2) =>
@@ -369,7 +369,7 @@ and elab_demo_span(t : Language.abstract_span) : (demo, list(error)) = {
     | Multiple([], _, _) => failwith("impossible")
     | Multiple([d,..._], _, r) => 
         let* d' = elab_demo(d);
-        (d', [err("Multiple demonstrations", r)])
+        (d', [err(Multiple, r)])
     }
 }
 
@@ -391,7 +391,7 @@ and elab_entry_lhs(t : Language.abstract_term) : (Option.t((list(Term.name), lis
         | (_, None) => (None, [])
         | (Some((zs, args1)), Some(args2)) => (Some((zs, args1 @ [args2])), [])
         }
-    | _ => (None, [err("Invalid telescope LHS", whole_range(t))])
+    | _ => (None, [err(Uninterpretable(SortTeleLHS), whole_range(t))])
     }
 }
 
@@ -421,7 +421,7 @@ and elab_entry_span(t : Language.abstract_span) : (Option.t(surface_tele_entry),
     | Multiple([], _, _) => failwith("impossible")
     | Multiple([t,..._], _, r) => 
         let* t' = elab_entry(t);
-        (t', [err("Multiple entries", r)])
+        (t', [err(Multiple, r)])
     }
 }
 
@@ -451,7 +451,7 @@ and elab_telescope_span(t : Language.abstract_span) : (list(surface_tele_entry),
     | Multiple([], _, _) => failwith("impossible")
     | Multiple([t,..._], _, r) =>
         let* sg = elab_telescope(t);
-        (sg, [err("Multiple telescopes", r)])
+        (sg, [err(Multiple, r)])
     }
 }
 
@@ -479,8 +479,8 @@ let rec elab_program(t : Language.abstract_term) : (surface_program, list(error)
         (SurfaceProve(r, es == [], Name(z), t', demo', p'), es)
     | Prove(r, _, _, _, p) => 
         let* p' =  elab_program(p);
-        (p', [{range: r, message: "prove must be of the form x ; P"}])
-    | _ => (SurfaceEmpty, [err("Invalid program", whole_range(t))])
+        (p', [{range: r, message: ProveBlockShape}])
+    | _ => (SurfaceEmpty, [err(Uninterpretable(SortProgram), whole_range(t))])
     }
 }
 
@@ -491,6 +491,6 @@ and elab(t : Language.abstract_span) : (surface_program, list(error)) = {
     | Multiple([], _, _) => failwith("impossible")
     | Multiple([t, ... _], _, r) => 
         let* p = elab_program(t);
-        (p, [err("Multiple programs", r)])
+        (p, [err(Multiple, r)])
     }
 }

@@ -205,7 +205,22 @@ type head =
     | HeadArrow
     | HeadAp
 
+type sort = 
+    | SortName
+    | SortTerm
+    | SortSubstLHS
+    | SortTeleLHS
+    | SortDemoEntry
+    | SortDemo
+    | SortProgram
+
 type error = 
+    // building
+    | Missing(sort)
+    | Uninterpretable(sort)
+    | Multiple
+    | NonVarApHead
+    | ProveBlockShape
     // scope
     | FreeVar(name)
     | IndexScope
