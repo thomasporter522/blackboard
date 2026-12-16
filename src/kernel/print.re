@@ -186,6 +186,7 @@ let rec string_of_message(e : error) : string = switch(e) {
     // kernel
     | NoGoal => "No goals remaining"
     | CantSkip => "Cannot skip goal, no goals remaining"
+    | CantUnskip => "Cannot unskip to goal, no skipped goals"
     | CantSwap => "Cannot swap goal, no goals remaining"
     | MetaAlreadySolved => "Stale metavariable"
     | InvalidRoot(es) => "Ill-formed derivation root: " ++ String.concat(", ", List.map(string_of_message, es))
@@ -208,6 +209,7 @@ let rec string_of_message(e : error) : string = switch(e) {
     | InapplicableIntroduction(_) => ""
     | IncorrectPremises => "Incorrect premises"
     // demo
+    | GoalsRemain => "Open goals remain unproven"
     | CannotInferProven => "Cannot infer what this demo proves"
     | CannotInferTypeMeta => "Cannot infer the type of a metavariable"
     | CannotInferTypeNonsense => "Cannot infer the type of nonsense"
@@ -216,7 +218,8 @@ let rec string_of_message(e : error) : string = switch(e) {
     | InapplicableUse => "Can only instantiate a hypothetical statement"
     | CannotCheck(c, p) => "Type checking failed for " ++ string_of_term(c, p)
     | InapplicableCheck(c, p) => "Type checking can only prove memberships, not " ++ string_of_term(c, p)
-    | GoalsRemain => "Open goals remain unproven"
+    | UnificationFailure => "Unification failure"
+    | CannotSolve => "Cannot solve metavariable"
     // generic
     | S(s) => s
 }

@@ -105,13 +105,17 @@ let skip_and_error(s : t, e : ranged_error) = skip_and_errors(s, [e])
 
 let skip_and_no_error(s : t) : (t, report) {
     let s' = Result.get_ok(skip(s));
-    (s', mk_report([], []))
+    (s', pure_report)
 }
 
 let pure(s : t, x : result(t, error), range : (int, int)) : demo_result = switch(x) {
     | Ok(s') => (s', pure_report)
     | Error(e) => skip_and_error(s, err(e, range))
 }
+
+type check_state = {s : t, todos : int, despair : int}
+
+type check_result = (check_state, report)
 
 // let simplify(x : demo_result) : result(t, error) =
 //     if (snd(x).errors == []) { Ok(fst(x)) } else { Error("Errors:\n" ++ String.concat("\n", snd(x).errors ) )}
@@ -122,9 +126,9 @@ let (let-?) = (x: demo_result, f: list(ranged_error) => demo_result): demo_resul
 let (let-+) = (x: demo_result, f: t => demo_result): demo_result =>
   if(snd(x).errors == []) { f(fst(x)) } else { x }
 
-let (let-*) = (x: demo_result, f: t => demo_result): demo_result => {
-  let (s, r) = f(fst(x));
-  (s, merge_reports(snd(x), r))
+let (let-*) = ((a, r1): ('a, report), f: 'a => ('b, report)): ('b, report) => {
+  let (b, r2) = f(a);
+  (b, merge_reports(r1, r2))
 }
 
 let (let-&) = (x : (t, result('a, ranged_error)), f : 'a => demo_result) : demo_result => {
@@ -133,6 +137,37 @@ let (let-&) = (x : (t, result('a, ranged_error)), f : 'a => demo_result) : demo_
     | Error(e) => skip_and_error(fst(x), e)
     }
 }
+
+let skip_and_errors_check(st : check_state, es) : check_result {
+    let s = Result.get_ok(skip(st.s));
+    ({s, todos: st.todos - 1, despair : 0}, mk_report([], es))
+}
+
+let skip_and_error_check(s : check_state, e : ranged_error) = skip_and_errors_check(s, [e])
+
+// let pure_check_result((s, stack) : check_state, x : result(t, error), r : (int, int)) : check_result = switch(x) {
+//     | Ok(s') => ((s', stack), pure_report)
+//     | Error(e) => skip_and_error_check((s, stack), err(e, r))
+// }
+
+let (let--&) = ((st, re) : (check_state, result('a, ranged_error)), f : 'a => check_result) : check_result => {
+    switch(re) {
+    | Ok(a) => f(a)
+    | Error(e) =>
+        let s = Result.get_ok(skip(st.s));
+        ({s, todos : st.todos - 1, despair : 0}, mk_report([], [e]))
+    }
+}
+
+let (let---&) = ((st, re) : (check_state, result(t, ranged_error)), f : check_state => check_result) : check_result => {
+    switch(re) {
+    | Ok(s) => f({...st, s})
+    | Error(e) =>
+        let s = Result.get_ok(skip(st.s));
+        ({s, todos : st.todos - 1, despair : 0}, mk_report([], [e]))
+    }
+}
+
 
 let (let-**) = ((x, es) : ('a, list(ranged_error)), f: 'a => demo_result): demo_result => {
   let (t, r) = f(x);
@@ -696,6 +731,60 @@ let rec infer_typ(c : ctx, a : tm) : result(tm, error) = switch(a) {
 //     }
 // }
 
+type unification_result = 
+    | Success(list((meta, tm)))
+    | Failure
+
+// TODO: this is wrong, need to apply substitutions eagerly before continuing and calculating more
+let combine_unification_results(r1, r2) : unification_result = switch(r1, r2) {
+    | (Failure, _)
+    | (_, Failure) => Failure
+    | (Success(s1), Success(s2)) => Success(s1 @ s2)
+}
+
+// TODO: this needs to somehow invert the meta_stack
+let solve_meta_with_stack(_ms : meta_stack, m : meta, t : tm) : unification_result = 
+    Success([(m, t)])
+
+let rec unify(t1 : tm, t2 : tm) : unification_result = switch(t1, t2) {
+    | (Meta(ms1, Some(m1)), Meta(ms2, Some(m2))) when ms1 == ms2 && meta_equiv(m1, m2) => Success([])
+    | (Meta(ms, Some(m)), t)
+    | (t, Meta(ms, Some(m))) => solve_meta_with_stack(ms, m, t)
+    | (Prop, Prop)
+    | (Typ, Typ) => Success([])  
+    | (In(t1, t2), In(t3, t4)) => 
+        combine_unification_results(unify(t1, t3), unify(t2, t4)) 
+    | (Arrow(te1, t1), Arrow(te2, t2)) => 
+        combine_unification_results(unify_tele(te1, te2), unify(t1, t2)) 
+    | (Ap(x1, su1), Ap(x2, su2)) when x1 == x2 => 
+        unify_subst(su1, su2)
+    | _ => Failure
+}
+
+and unify_tele(te1 : tele, te2 : tele) : unification_result = switch(te1, te2) {
+    | (EmptyTele, EmptyTele) => Success([])
+    | (ConsP(te1, _, t1), ConsP(te2, _, t2)) => 
+        combine_unification_results(unify_tele(te1, te2), unify(t1, t2)) 
+    | (ConsT(te1, _, te2, t1), ConsT(te3, _, te4, t2)) => 
+        let r = combine_unification_results(unify_tele(te1, te3), unify_tele(te2, te4));
+        combine_unification_results(r, unify(t1, t2))
+    | _ => Failure
+}
+
+and unify_subst(su1 : subst, su2 : subst) : unification_result = switch(su1, su2) {
+    | (EmptySubst, EmptySubst) => Success([])
+    | (ConsSubst(su1, _, args1, t1), ConsSubst(su2, _, args2, t2)) when args1 == args2 => 
+        combine_unification_results(unify_subst(su1, su2), unify(t1, t2))
+    | _ => Failure
+}
+
+let rec apply_solution(s : t , sol) : result(t, error) = switch(sol) {
+    | [] => Ok(s)
+    | [(m, t), ...sol'] => 
+        let* s' = solve_meta(s, m, t);
+        apply_solution(s', sol')
+}
+
 let rec check_primitive(s, r, p) = switch(p) {
     | ArrowIntro(d) => 
         let-& s = (s, arrange(arrow_introduction(s), r));
@@ -741,32 +830,87 @@ and use(s : t, r : range, d : demo, dsub: surface_demo_subst) : demo_result = {
     }
 }
 
-and check(s : t, r : range) : demo_result = {
-    let (c, goal) = goal_tuple(s);
-    switch(goal) {
-    | In(Prop, _) => pure(s, prop_formation(s), r);
-    | In(Typ, _) => pure(s, typ_formation(s), r);
-    | In(In(a, _), _) => 
-        let-& a_ty = (s, arrange(infer_typ(c, a), r));
-        let-& s = (s, arrange(in_formation(s, a_ty), r));
-        check_demos(s, [Obvious(r), Obvious(r)])
-    | In(Arrow(te, _), _) =>
+and attempt_unification(st : check_state, r : range, t1, t2, cont : check_state => check_result) : check_result = {
+    switch(unify(t1, t2)) {
+    | Failure => skip_and_error_check(st, err(UnificationFailure, r))
+    | Success(sol) =>
+        let---& st = (st, arrange(apply_solution(st.s, sol), r));
+        cont(st)
+    }
+}
+
+and check_prop(st : check_state, r : range, ty_expected) : check_result = {
+    attempt_unification(st, r, Typ, ty_expected, st => {
+        let---& st = (st, arrange(prop_formation(st.s), r));
+        ({s : st.s, todos : st.todos - 1, despair: 0}, pure_report)
+    })
+}
+
+and check_typ(st : check_state, r : range, ty_expected) : check_result = {
+    attempt_unification(st, r, Typ, ty_expected, st => {
+        let---& st = (st, arrange(typ_formation(st.s), r));
+        ({s : st.s, todos : st.todos - 1, despair: 0}, pure_report)
+    })
+}
+
+and check_in(st : check_state, r : range, c : ctx, a, ty_expected) : check_result = {
+    attempt_unification(st, r, Prop, ty_expected, st => {
+        let--& a_ty = (st, arrange(infer_typ(c, a), r));
+        let---& st = (st, arrange(in_formation(st.s, a_ty), r));
+        ({s : st.s, todos : st.todos - 1 + 2, despair: 0}, pure_report)
+    })
+}
+
+and check_arrow(st : check_state, r : range, te, ty_expected) : check_result = {
+    attempt_unification(st, r, Prop, ty_expected, st => {
         let rec count_valid_tele(te : tele) = switch(te) {
             | EmptyTele => 0
             | ConsP(te1, _, _) => count_valid_tele(te1) + 1
             | ConsT(te1, _, te2, _) => count_valid_tele(te1) + count_valid_tele(te2) + 1
         };
-        let-& s = (s, arrange(arrow_formation(s), r));
+        let---& st = (st, arrange(arrow_formation(st.s), r));
         let subgoals = count_valid_tele(te) + 1;
-        check_demos(s, List.init(subgoals, _ => Obvious(r)))
-    | In(Ap(x, _), _) => 
-       let-& s = (s, arrange(ap_formation(s), r));
-       let-& (te, _) = (s, arrange(lookup_index_term(c, x), r));
-       let subgoals = tele_length(te);
-       check_demos(s, List.init(subgoals, _ => Obvious(r)))
-    | In(Meta(_, _), _) => skip_and_error(s, err(CannotCheck(c, goal), r))
-    | In(Nonsense, _) => skip_and_error(s, err(CannotCheck(c, goal), r))
-    | _ => skip_and_error(s, err(InapplicableCheck(c, goal), r))
+        ({s : st.s, todos : st.todos - 1 + subgoals, despair: 0}, pure_report)
+    })
+}
+
+and check_ap(st : check_state, r : range, c : ctx, x : term_index, su, ty_expected) : check_result = {
+    let--& (te, ty) = (st, arrange(lookup_index_term(c, x), r));
+    let ty_found = sub(su, ty);
+    attempt_unification(st, r, ty_found, ty_expected, st => {
+        let---& st = (st, arrange(ap_formation(st.s), r));
+        let subgoals = tele_length(te);
+        ({s : st.s, todos : st.todos - 1 + subgoals, despair : 0}, pure_report)
+    })
+}
+
+and check_step(st : check_state, r : range) : check_result = {
+    let {s, todos, despair} = st;
+    let (c, goal) = goal_tuple(s);
+    switch(goal) {
+    | In(Meta(_, _), _) =>
+        let s = Result.get_ok(rotate(s, todos - 1));
+        ({s, todos, despair: despair+1}, pure_report)
+    | In(Prop, ty_expected) => check_prop(st, r, ty_expected)
+    | In(Typ, ty_expected) => check_typ(st, r, ty_expected)
+    | In(In(a, _), ty_expected) => check_in(st, r, c, a, ty_expected)
+    | In(Arrow(te, _), ty_expected) => check_arrow(st, r, te, ty_expected)
+    | In(Ap(x, su), ty_expected) => check_ap(st, r, c, x, su, ty_expected)
+    | In(Nonsense, _) => skip_and_error_check(st, err(CannotCheck(c, goal), r))
+    | _ => skip_and_error_check(st, err(InapplicableCheck(c, goal), r))
+    }
+}
+
+and check_inner(st : check_state, r : range) : check_result = {
+    let {s, todos, despair} = st;
+    if(todos == 0) (st, pure_report)
+    else if(despair == todos && todos > 0) {
+        let--& s = (st, arrange(skip(s), r));
+        let-* s = (s, mk_report([], [err(CannotSolve, r)]))
+        check_inner({s, todos : todos - 1, despair : despair - 1}, r)
+    } else {
+        let-* st = check_step(st, r);
+        check_inner(st, r)
     }
 }
 
@@ -782,9 +926,14 @@ and suffices(s, r, z, p, d1, d2) : demo_result = {
     let c = goal_ctx(s);
     let-** ty_elab = tm_of_surface(c, p);
     let-& s = (s, arrange(cut(s, z, ty_elab), r)); 
-    let-& s = (s, arrange(swap(s), r)); 
+    let-& s = (s, arrange(rotate(s, 1), r)); 
     let-* s = check_demo(s, d1);
     check_demo(s, d2)
+}
+
+and check(s : t, r : range) : demo_result = {
+    let (st, re) = check_inner({s, todos : 1, despair : 0}, r);
+    (st.s, re)
 }
 
 and obvious(s : t, r : range) : demo_result = {
@@ -792,7 +941,7 @@ and obvious(s : t, r : range) : demo_result = {
 }
 
 and check_demos(s : t, ds : list(demo)) : demo_result = switch(ds) {
-    | [] => (s, mk_report([], []))
+    | [] => (s, pure_report)
     | _ => check_demo(s, seqs(ds))
 }
 

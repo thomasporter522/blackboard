@@ -68,9 +68,11 @@ let rec tele_length(te : tele) : int = switch(te) {
     | ConsT(te, _, _, _) => 1 + tele_length(te)
 }
 
+let meta_equiv(m1 : meta, m2 : meta) = Meta.equiv(m1, m2)
+
 let meta_opt_equiv(m1 : Option.t(meta), m2 : Option.t(meta)) = switch(m1, m2) {
     | (None, None) => true 
-    | (Some(m1), Some(m2)) => Meta.equiv(m1, m2)
+    | (Some(m1), Some(m2)) => meta_equiv(m1, m2)
     | _ => false
 }
 
@@ -234,6 +236,7 @@ type error =
     // kernel + elaboration
     | NoGoal
     | CantSkip
+    | CantUnskip
     | CantSwap
     | MetaAlreadySolved
     | InvalidRoot(list(error))
@@ -252,6 +255,7 @@ type error =
     | InapplicableIntroduction(head)
     | IncorrectPremises
     // demo checking
+    | GoalsRemain
     | CannotInferProven
     | CannotInferTypeMeta
     | CannotInferTypeNonsense
@@ -260,7 +264,8 @@ type error =
     | InapplicableUse
     | CannotCheck(ctx, tm)
     | InapplicableCheck(ctx, tm)
-    | GoalsRemain
+    | UnificationFailure
+    | CannotSolve
     // generic
     | S(string);
 

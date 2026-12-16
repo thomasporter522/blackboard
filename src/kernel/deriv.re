@@ -14,7 +14,8 @@ module PartialDerivation : {
     let goal_prop : t => tm;
 
     let skip : t => result(t, error);
-    let swap : t => result(t, error);
+    let unskip : t => result(t, error);
+    let rotate : (t, int) => result(t, error);
 
     let fresh_meta : (t, ctx) => (t, meta)
     let solve_meta : (t, meta, tm) => result(t, error)
@@ -91,13 +92,37 @@ module PartialDerivation : {
         }
     }
 
-    let swap (s : t) : result(t, error) = {
-        switch(s.focused) {
-            | [h1, h2, ... t] => Ok({...s,
-                skipped: s.skipped,
-                focused: [h2, h1, ... t],
+    let unskip (s : t) : result(t, error) = {
+        switch(s.skipped) {
+            | [h, ... t] => Ok({...s,
+                focused: [h, ...s.focused],
+                skipped: t,
             })
-            | _ => Error(CantSwap)
+            | [] => Error(CantUnskip)
+        }
+    }
+
+    let rec insert_at(a : 'a, l : list('a), n : int) : Option.t(list('a)) = {
+        if(n < 0) None else 
+        if(n == 0) Some([a, ...l]) else 
+        switch(l) {
+        | [] => None
+        | [h, ...t] => 
+            switch(insert_at(a, t, n-1)) {
+            | None => None 
+            | Some(t') => Some([h,...t'])
+            }
+        }
+    }
+
+    let rotate(s : t, n : int) : result(t, error) = {
+        switch(s.focused) {
+        | [] => Error(CantSwap)
+        | [h, ...t] => 
+            switch(insert_at(h, t, n)) {
+            | None => Error(CantSwap)
+            | Some(focused) => Ok({...s, focused})
+            }
         }
     }
 
