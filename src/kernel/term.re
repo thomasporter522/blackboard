@@ -545,6 +545,20 @@ let rec solve_meta_ctx(sol : MetaMap.t(tm), c : ctx) : ctx = switch(c) {
 let solve_meta_judgment(sol : MetaMap.t(tm), J(c, p) : judgment) : judgment = 
     J(solve_meta_ctx(sol, c), solve_meta_tm(sol, p))
 
+let solve_meta_tm_list(sol : list((meta, tm)), t : tm) : tm = {
+    let f(t, p) = {
+        solve_meta_tm(MetaMap.of_list([p]), t)
+    };
+    List.fold_left(f, t, sol)
+}
+
+let solve_meta_tele_list(sol : list((meta, tm)), te : tele) : tele = {
+    let f(te, p) = {
+        solve_meta_tele(MetaMap.of_list([p]), te)
+    };
+    List.fold_left(f, te, sol)
+}
+
 let (let**) (f : ('a, list('b)), b : 'a => ('c, list('b))) : ('c, list('b)) = {
     let (a, l1) = f;
     let (c, l2) = b(a);

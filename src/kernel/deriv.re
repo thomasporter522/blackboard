@@ -19,6 +19,7 @@ module PartialDerivation : {
 
     let fresh_meta : (t, ctx) => (t, meta)
     let solve_meta : (t, meta, tm) => result(t, error)
+    let solve_metas : (t, list((meta, tm))) => result(t, error)
 
     let weaken : (t, tm) => result(t, error);
     let cut : (t, name, tm) => result(t, error);
@@ -157,6 +158,14 @@ module PartialDerivation : {
                 Error(InvalidSolve(arity_errors))
             }
         }
+    }
+
+    let solve_metas(s : t, sol : list((meta, tm))) : result(t, error) = {
+        let f(re : result(t, error), (m, t)) = {
+            let* s = re;
+            solve_meta(s, m, t)
+        };
+        List.fold_left(f, Ok(s), sol);
     }
 
     let metas_refine (s : t, f : judgment => result((list(judgment), metastate), error)) : result(t, error) = {

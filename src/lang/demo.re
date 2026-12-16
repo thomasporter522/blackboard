@@ -1,7 +1,7 @@
 open Kernel.Term
 open Kernel.Deriv.PartialDerivation
 open Kernel.Deriv
-open Kernel.Print
+// open Kernel.Print
 open Elab
 
 let probe(s: t) = print_endline("CTX:\n" ++ string_of_goal_ctx(s) ++ "\nGOAL:\n" ++ string_of_goal_type(s));
@@ -113,7 +113,7 @@ let pure(s : t, x : result(t, error), range : (int, int)) : demo_result = switch
     | Error(e) => skip_and_error(s, err(e, range))
 }
 
-type check_state = {s : t, todos : int, despair : int}
+type check_state = {s : t, subgoals : int, despair : int}
 
 type check_result = (check_state, report)
 
@@ -140,7 +140,7 @@ let (let-&) = (x : (t, result('a, ranged_error)), f : 'a => demo_result) : demo_
 
 let skip_and_errors_check(st : check_state, es) : check_result {
     let s = Result.get_ok(skip(st.s));
-    ({s, todos: st.todos - 1, despair : 0}, mk_report([], es))
+    ({s, subgoals: st.subgoals - 1, despair : 0}, mk_report([], es))
 }
 
 let skip_and_error_check(s : check_state, e : ranged_error) = skip_and_errors_check(s, [e])
@@ -155,7 +155,7 @@ let (let--&) = ((st, re) : (check_state, result('a, ranged_error)), f : 'a => ch
     | Ok(a) => f(a)
     | Error(e) =>
         let s = Result.get_ok(skip(st.s));
-        ({s, todos : st.todos - 1, despair : 0}, mk_report([], [e]))
+        ({s, subgoals : st.subgoals - 1, despair : 0}, mk_report([], [e]))
     }
 }
 
@@ -164,7 +164,7 @@ let (let---&) = ((st, re) : (check_state, result(t, ranged_error)), f : check_st
     | Ok(s) => f({...st, s})
     | Error(e) =>
         let s = Result.get_ok(skip(st.s));
-        ({s, todos : st.todos - 1, despair : 0}, mk_report([], [e]))
+        ({s, subgoals : st.subgoals - 1, despair : 0}, mk_report([], [e]))
     }
 }
 
@@ -735,11 +735,9 @@ type unification_result =
     | Success(list((meta, tm)))
     | Failure
 
-// TODO: this is wrong, need to apply substitutions eagerly before continuing and calculating more
-let combine_unification_results(r1, r2) : unification_result = switch(r1, r2) {
-    | (Failure, _)
-    | (_, Failure) => Failure
-    | (Success(s1), Success(s2)) => Success(s1 @ s2)
+let add_solution(sol1, re) = switch(re) {
+    | Failure => Failure 
+    | Success(sol2) => Success(sol1 @ sol2)
 }
 
 // TODO: this needs to somehow invert the meta_stack
@@ -752,10 +750,22 @@ let rec unify(t1 : tm, t2 : tm) : unification_result = switch(t1, t2) {
     | (t, Meta(ms, Some(m))) => solve_meta_with_stack(ms, m, t)
     | (Prop, Prop)
     | (Typ, Typ) => Success([])  
-    | (In(t1, t2), In(t3, t4)) => 
-        combine_unification_results(unify(t1, t3), unify(t2, t4)) 
+    | (In(t1, t2), In(t3, t4)) =>
+        switch(unify(t1, t3)) {
+        | Failure => Failure
+        | Success(sol) =>
+            let t2' = solve_meta_tm_list(sol, t2);
+            let t4' = solve_meta_tm_list(sol, t4);
+            add_solution(sol, unify(t2', t4'))
+        } 
     | (Arrow(te1, t1), Arrow(te2, t2)) => 
-        combine_unification_results(unify_tele(te1, te2), unify(t1, t2)) 
+        switch(unify_tele(te1, te2)) {
+        | Failure => Failure
+        | Success(sol) =>
+            let t1' = solve_meta_tm_list(sol, t1);
+            let t2' = solve_meta_tm_list(sol, t2);
+            add_solution(sol, unify(t1', t2'))
+        } 
     | (Ap(x1, su1), Ap(x2, su2)) when x1 == x2 => 
         unify_subst(su1, su2)
     | _ => Failure
@@ -764,25 +774,43 @@ let rec unify(t1 : tm, t2 : tm) : unification_result = switch(t1, t2) {
 and unify_tele(te1 : tele, te2 : tele) : unification_result = switch(te1, te2) {
     | (EmptyTele, EmptyTele) => Success([])
     | (ConsP(te1, _, t1), ConsP(te2, _, t2)) => 
-        combine_unification_results(unify_tele(te1, te2), unify(t1, t2)) 
+        switch(unify_tele(te1, te2)) {
+        | Failure => Failure
+        | Success(sol) =>
+            let t1' = solve_meta_tm_list(sol, t1);
+            let t2' = solve_meta_tm_list(sol, t2);
+            add_solution(sol, unify(t1', t2'))
+        } 
     | (ConsT(te1, _, te2, t1), ConsT(te3, _, te4, t2)) => 
-        let r = combine_unification_results(unify_tele(te1, te3), unify_tele(te2, te4));
-        combine_unification_results(r, unify(t1, t2))
+        switch(unify_tele(te1, te3)) {
+        | Failure => Failure
+        | Success(sol1) =>
+            let te2' = solve_meta_tele_list(sol1, te2);
+            let te4' = solve_meta_tele_list(sol1, te4);
+            switch(unify_tele(te2', te4')) {
+            | Failure => Failure
+            | Success(sol2) =>
+                let t1' = solve_meta_tm_list(sol1, t1);
+                let t2' = solve_meta_tm_list(sol1, t2);
+                let t1'' = solve_meta_tm_list(sol2, t1');
+                let t2'' = solve_meta_tm_list(sol2, t2');
+                add_solution(sol1, add_solution(sol2, unify(t1'', t2'')))
+            } 
+        } 
     | _ => Failure
 }
 
 and unify_subst(su1 : subst, su2 : subst) : unification_result = switch(su1, su2) {
     | (EmptySubst, EmptySubst) => Success([])
     | (ConsSubst(su1, _, args1, t1), ConsSubst(su2, _, args2, t2)) when args1 == args2 => 
-        combine_unification_results(unify_subst(su1, su2), unify(t1, t2))
+        switch(unify_subst(su1, su2)) {
+        | Failure => Failure
+        | Success(sol) =>
+            let t1' = solve_meta_tm_list(sol, t1);
+            let t2' = solve_meta_tm_list(sol, t2);
+            add_solution(sol, unify(t1', t2'))
+        }
     | _ => Failure
-}
-
-let rec apply_solution(s : t , sol) : result(t, error) = switch(sol) {
-    | [] => Ok(s)
-    | [(m, t), ...sol'] => 
-        let* s' = solve_meta(s, m, t);
-        apply_solution(s', sol')
 }
 
 let rec check_primitive(s, r, p) = switch(p) {
@@ -834,7 +862,7 @@ and attempt_unification(st : check_state, r : range, t1, t2, cont : check_state 
     switch(unify(t1, t2)) {
     | Failure => skip_and_error_check(st, err(UnificationFailure, r))
     | Success(sol) =>
-        let---& st = (st, arrange(apply_solution(st.s, sol), r));
+        let---& st = (st, arrange(solve_metas(st.s, sol), r));
         cont(st)
     }
 }
@@ -842,14 +870,14 @@ and attempt_unification(st : check_state, r : range, t1, t2, cont : check_state 
 and check_prop(st : check_state, r : range, ty_expected) : check_result = {
     attempt_unification(st, r, Typ, ty_expected, st => {
         let---& st = (st, arrange(prop_formation(st.s), r));
-        ({s : st.s, todos : st.todos - 1, despair: 0}, pure_report)
+        ({s : st.s, subgoals : st.subgoals - 1, despair: 0}, pure_report)
     })
 }
 
 and check_typ(st : check_state, r : range, ty_expected) : check_result = {
     attempt_unification(st, r, Typ, ty_expected, st => {
         let---& st = (st, arrange(typ_formation(st.s), r));
-        ({s : st.s, todos : st.todos - 1, despair: 0}, pure_report)
+        ({s : st.s, subgoals : st.subgoals - 1, despair: 0}, pure_report)
     })
 }
 
@@ -857,7 +885,7 @@ and check_in(st : check_state, r : range, c : ctx, a, ty_expected) : check_resul
     attempt_unification(st, r, Prop, ty_expected, st => {
         let--& a_ty = (st, arrange(infer_typ(c, a), r));
         let---& st = (st, arrange(in_formation(st.s, a_ty), r));
-        ({s : st.s, todos : st.todos - 1 + 2, despair: 0}, pure_report)
+        ({s : st.s, subgoals : st.subgoals - 1 + 2, despair: 0}, pure_report)
     })
 }
 
@@ -870,7 +898,7 @@ and check_arrow(st : check_state, r : range, te, ty_expected) : check_result = {
         };
         let---& st = (st, arrange(arrow_formation(st.s), r));
         let subgoals = count_valid_tele(te) + 1;
-        ({s : st.s, todos : st.todos - 1 + subgoals, despair: 0}, pure_report)
+        ({s : st.s, subgoals : st.subgoals - 1 + subgoals, despair: 0}, pure_report)
     })
 }
 
@@ -880,17 +908,17 @@ and check_ap(st : check_state, r : range, c : ctx, x : term_index, su, ty_expect
     attempt_unification(st, r, ty_found, ty_expected, st => {
         let---& st = (st, arrange(ap_formation(st.s), r));
         let subgoals = tele_length(te);
-        ({s : st.s, todos : st.todos - 1 + subgoals, despair : 0}, pure_report)
+        ({s : st.s, subgoals : st.subgoals - 1 + subgoals, despair : 0}, pure_report)
     })
 }
 
 and check_step(st : check_state, r : range) : check_result = {
-    let {s, todos, despair} = st;
+    let {s, subgoals, despair} = st;
     let (c, goal) = goal_tuple(s);
     switch(goal) {
     | In(Meta(_, _), _) =>
-        let s = Result.get_ok(rotate(s, todos - 1));
-        ({s, todos, despair: despair+1}, pure_report)
+        let s = Result.get_ok(rotate(s, subgoals - 1));
+        ({s, subgoals, despair: despair+1}, pure_report)
     | In(Prop, ty_expected) => check_prop(st, r, ty_expected)
     | In(Typ, ty_expected) => check_typ(st, r, ty_expected)
     | In(In(a, _), ty_expected) => check_in(st, r, c, a, ty_expected)
@@ -902,12 +930,12 @@ and check_step(st : check_state, r : range) : check_result = {
 }
 
 and check_inner(st : check_state, r : range) : check_result = {
-    let {s, todos, despair} = st;
-    if(todos == 0) (st, pure_report)
-    else if(despair == todos && todos > 0) {
+    let {s, subgoals, despair} = st;
+    if(subgoals == 0) (st, pure_report)
+    else if(despair == subgoals && subgoals > 0) {
         let--& s = (st, arrange(skip(s), r));
         let-* s = (s, mk_report([], [err(CannotSolve, r)]))
-        check_inner({s, todos : todos - 1, despair : despair - 1}, r)
+        check_inner({s, subgoals : subgoals - 1, despair : despair - 1}, r)
     } else {
         let-* st = check_step(st, r);
         check_inner(st, r)
@@ -932,7 +960,7 @@ and suffices(s, r, z, p, d1, d2) : demo_result = {
 }
 
 and check(s : t, r : range) : demo_result = {
-    let (st, re) = check_inner({s, todos : 1, despair : 0}, r);
+    let (st, re) = check_inner({s, subgoals : 1, despair : 0}, r);
     (st.s, re)
 }
 
