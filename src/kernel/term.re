@@ -295,17 +295,17 @@ and subn_full_subst(n : int, s : subst, fs : full_subst) = switch(fs) {
 and sub(s, t) = subn(0, s, t);
 let sub_tele = subn_tele(0)
 
-let rec full_subn(n : int, s : full_subst, t : tm) = switch(t) {
+let rec full_sub(s : full_subst, t : tm) = switch(t) {
     | Prop => Prop
     | Typ => Typ
-    | In(t1, t2) => In(full_subn(n, s, t1), full_subn(n, s, t2))
+    | In(t1, t2) => In(full_sub(s, t1), full_sub(s, t2))
     | Arrow(te, t1) => 
         let s' = ConsFullSubst(wkn_full_subst(0, s), id_subst(te));
-        Arrow(full_subn_tele(n+1, s', te), full_subn(n+1, s', t1))
+        Arrow(full_sub_tele(s', te), full_sub(s', t1))
     | Ap(Index(x, y), s1) =>
-        let s1' = full_subn_subst(n, s, s1);
+        let s1' = full_sub_subst(s, s1);
         full_sub_ap(s, x, y, s1')
-    | Meta(fs, m) => Meta(full_subn_full_subst(n, s, fs), m)
+    | Meta(fs, m) => Meta(full_sub_full_subst(s, fs), m)
     | Blank => Blank
     | Nonsense => Nonsense
 }
@@ -316,24 +316,24 @@ and full_sub_ap(s : full_subst, x : int, y : int, args : subst) = switch(s, x) {
     | (EmptyFullSubst, _) => failwith("Misaligned full_sub_ap")
 }
 
-and full_subn_tele(n : int, s : full_subst, te : tele) = switch(te) {
+and full_sub_tele(s : full_subst, te : tele) = switch(te) {
     | EmptyTele => EmptyTele 
-    | ConsP(te1, y, p) => ConsP(full_subn_tele(n, s, te1), y, full_subn(n, s, p))
+    | ConsP(te1, y, p) => ConsP(full_sub_tele(s, te1), y, full_sub(s, p))
     | ConsT(p, te1, y, te2, t) => 
         let s' = ConsFullSubst(wkn_full_subst(0, s), id_subst(te2));
-        ConsT(p, full_subn_tele(n, s, te1), y, full_subn_tele(n+1, s', te2), full_subn(n+1, s', t))
+        ConsT(p, full_sub_tele(s, te1), y, full_sub_tele(s', te2), full_sub(s', t))
 }
 
-and full_subn_subst(n : int, s : full_subst, s1 : subst) = switch(s1) {
+and full_sub_subst(s : full_subst, s1 : subst) = switch(s1) {
     | EmptySubst => EmptySubst 
     | ConsSubst(s1', y, arg_names, t) => 
         let s' = ConsFullSubst(wkn_full_subst(0, s), id_subst(tele_of_subst_args(arg_names)));
-        ConsSubst(full_subn_subst(n, s, s1'), y, arg_names, full_subn(n+1, s', t))
+        ConsSubst(full_sub_subst(s, s1'), y, arg_names, full_sub(s', t))
 }
 
-and full_subn_full_subst(n : int, s : full_subst, fs : full_subst) = switch(fs) {
+and full_sub_full_subst(s : full_subst, fs : full_subst) = switch(fs) {
     | EmptyFullSubst => EmptyFullSubst 
-    | ConsFullSubst(fs, s') => ConsFullSubst(full_subn_full_subst(n, s, fs), full_subn_subst(n, s, s'))
+    | ConsFullSubst(fs, s') => ConsFullSubst(full_sub_full_subst(s, fs), full_sub_subst(s, s'))
 }
 
 let rec compatible_args(args , te) : bool = switch(args, te) {
@@ -636,7 +636,7 @@ let rec solve_meta_meta(sol : MetaMap.t(tm), fs : full_subst, m : meta) : tm =  
     let fs' = solve_meta_full_subst(sol, fs);
     switch(MetaMap.find_opt(m, sol)) {
     | None => Meta(fs', m)
-    | Some(t) => full_subn(0, fs', t)
+    | Some(t) => full_sub(fs', t)
     }
 }
 

@@ -70,8 +70,8 @@ let rec program_of_surface (c : ctx, p : surface_program) : (program, list(range
         let** p' = program_of_surface(Cons(c, te'), p);
         (Construct(r, tidy, te', d, p'), [])
     | SurfaceProve(r, tidy, z, a, d, p) => 
-        let (a', _) = tm_of_surface(c, a);
+        let (a', es) = tm_of_surface(c, a);
         let te = ConsP(EmptyTele, z, a');
         let** p' = program_of_surface(Cons(c, te), p);
-        (Prove(r, tidy, z, a', d, p'), [])
+        (Prove(r, tidy, z, a', d, p'), es)
 }

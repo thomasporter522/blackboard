@@ -88,7 +88,7 @@ given (A : type, a : A, b : A, e ; eq a b).
 subst (A := A, a := a, b := b) e (P x := eq x a) (refl (A := A, a := a))
 end
 prove
-eq-trans ; (A : type, a : A, b : A, c : A, e1 ; eq a b, e2 ; eq b c) -> eq
+eq-trans ; (A : type, a : A, b : A, c : A, e1 ; eq a b, e2 ; eq b c) -> eq a c
 by
 given (A : type, a : A, b : A, c : A, e1 ; eq a b, e2 ; eq b c).
 subst (A := A, a := b, b := c) e2 (P x := eq a x) e1

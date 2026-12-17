@@ -746,18 +746,84 @@ let add_solution(sol1, re) = switch(re) {
     | Success(sol2) => Success(sol1 @ sol2)
 }
 
-let rec inv_apply_full_subst(fs : full_subst, t : tm) : Option.t(tm) = failwith("todo")
-// switch(ms) {
-//     | Empty => Some(t)
-//     | Wkn(n, ms) => {
-//         let*o t' = inv_wkn(n, t);
-//         inv_apply_stack(ms, t')
-//     }
-//     | Subn(n, _, ms) => inv_apply_stack(ms, wkn(n, t))
-// }
 
-let solve_meta_with_full_subst(ms : full_subst, m : meta, t : tm) : unification_result = 
-    switch(inv_apply_full_subst(ms, t)) {
+// this is totally wrong
+let rec inv_full_sub(n : int, s : full_subst, t : tm) : Option.t(tm) = switch(t) {
+    | Prop => Some(Prop)
+    | Typ => Some(Typ)
+    | In(t1, t2) => 
+        let*o t1' = inv_full_sub(n, s, t1);
+        let*o t2' = inv_full_sub(n, s, t2);
+        Some(In(t1', t2'))
+    | Arrow(te, t1) => 
+        let s' = ConsFullSubst(wkn_full_subst(0, s), id_subst(te));
+        let*o te' = inv_full_sub_tele(n+1, s', te);
+        let*o t1' = inv_full_sub(n+1, s', t1);
+        Some(Arrow(te', t1'))
+    | Ap(Index(x, y), s1) =>
+        let*o s1' = inv_full_sub_subst(n, s, s1);
+        let*o i = inv_full_sub_ap(s, x, y);
+        Some(Ap(i, s1'))
+    | Meta(fs, m) => 
+        let*o fs' = inv_full_sub_full_subst(n, s, fs);
+        Some(Meta(fs', m))
+    | Blank => Some(Blank)
+    | Nonsense => Some(Nonsense)
+}
+
+and inv_sub_ap(s : subst, x : int, y : int) = switch(s) {
+    | ConsSubst(_, _, sargs, Ap(Index(x', y'), args')) 
+        when x' == x+1 && y' == y && args' == id_subst(tele_of_subst_args(sargs)) => 
+        Some(Index(0, 0))
+    | ConsSubst(s, _, _, _) => 
+        let*o Index(x, y) = inv_sub_ap(s, x, y);
+        Some(Index(x, y+1))
+    | EmptySubst => None
+}
+
+and inv_full_sub_ap(s : full_subst, x : int, y : int) : Option.t(term_index) = switch(s) {
+    | ConsFullSubst(fs, s) => switch(inv_sub_ap(s, x, y)) {
+        | None => 
+            let*o Index(x', y') = inv_full_sub_ap(fs, x, y);
+            Some(Index(x'+1, y'))
+        | Some(i) => Some(i)
+    }
+    | EmptyFullSubst => None
+}
+
+and inv_full_sub_tele(n : int, s : full_subst, te : tele) : Option.t(tele) = switch(te) {
+    | EmptyTele => Some(EmptyTele)
+    | ConsP(te1, y, p) => 
+        let*o te1' = inv_full_sub_tele(n, s, te1);
+        let*o p' = inv_full_sub(n, s, p);
+        Some(ConsP(te1', y, p'))
+    | ConsT(p, te1, y, te2, t) => 
+        let*o te1' = inv_full_sub_tele(n, s, te1);
+        let s' = ConsFullSubst(wkn_full_subst(0, s), id_subst(te2));
+        let*o te2' = inv_full_sub_tele(n+1, s', te2);
+        let*o t' = inv_full_sub(n, s', t);
+        Some(ConsT(p, te1', y, te2', t'))
+}
+
+and inv_full_sub_subst(n : int, s : full_subst, s1 : subst) : Option.t(subst) = switch(s1) {
+    | EmptySubst => Some(EmptySubst)
+    | ConsSubst(s1, y, arg_names, t) => 
+        let*o s1' = inv_full_sub_subst(n, s, s1);
+        let s' = ConsFullSubst(wkn_full_subst(0, s), id_subst(tele_of_subst_args(arg_names)));
+        let*o t' = inv_full_sub(n+1, s', t);
+        Some(ConsSubst(s1', y, arg_names, t'))
+}
+
+and inv_full_sub_full_subst(n : int, s : full_subst, fs : full_subst) : Option.t(full_subst) = switch(fs) {
+    | EmptyFullSubst => Some(EmptyFullSubst)
+    | ConsFullSubst(fs, s') => 
+        let*o fs' = inv_full_sub_full_subst(n, s, fs);
+        let*o s'' = inv_full_sub_subst(n, s, s');
+        Some(ConsFullSubst(fs', s''))
+}
+
+let solve_meta_with_full_subst(fs : full_subst, m : meta, t : tm) : unification_result = 
+    switch(inv_full_sub(0, fs, t)) {
     | None => Failure 
     | Some(t') => Success([(m, t')])
     }
@@ -765,7 +831,7 @@ let solve_meta_with_full_subst(ms : full_subst, m : meta, t : tm) : unification_
 let rec unify(t1 : tm, t2 : tm) : unification_result = switch(t1, t2) {
     | (Blank, _)
     | (_, Blank) => failwith("cannot unifiy unrealized terms")
-    | (Meta(ms1, m1), Meta(ms2, m2)) when ms1 == ms2 && meta_equiv(m1, m2) => Success([])
+    | (Meta(fs1, m1), Meta(fs2, m2)) when meta_equiv(m1, m2) => equiv_full_subst(fs1, fs2) ? Success([]) : Failure
     | (Meta(ms1, m1), Meta(ms2, m2)) => 
         switch(solve_meta_with_full_subst(ms1, m1, Meta(ms2, m2))) {
         | Success(sol) => Success(sol)
