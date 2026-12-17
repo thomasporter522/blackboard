@@ -122,8 +122,8 @@ let rec wkn(n : int, t : tm) = switch(t) {
     | Typ => Typ
     | In(t1, t2) => In(wkn(n, t1), wkn(n, t2))
     | Arrow(te, t1) => Arrow(wkn_tele(n+1, te), wkn(n+1, t1))
-    | Ap(Index(x, y), s1) when x >= n => Ap(Index(x+1, y), wk_subst(n, s1))
-    | Ap(Index(x, y), s1) => Ap(Index(x, y), wk_subst(n, s1))
+    | Ap(Index(x, y), s1) when x >= n => Ap(Index(x+1, y), wkn_subst(n, s1))
+    | Ap(Index(x, y), s1) => Ap(Index(x, y), wkn_subst(n, s1))
     | Meta(ms, m) => Meta(Wkn(n, ms), m)
     | Nonsense => Nonsense
 }
@@ -134,13 +134,63 @@ and wkn_tele(n : int, te : tele) = switch(te) {
     | ConsT(te1, y, te2, t) => ConsT(wkn_tele(n, te1), y, wkn_tele(n+1, te2), wkn(n+1, t))
 }
 
-and wk_subst(n : int, s : subst) = switch(s) {
+and wkn_subst(n : int, s : subst) = switch(s) {
     | EmptySubst => EmptySubst 
-    | ConsSubst(s', y, arg_names, t) => ConsSubst(wk_subst(n, s'), y, arg_names, wkn(n+1, t))
+    | ConsSubst(s', y, arg_names, t) => ConsSubst(wkn_subst(n, s'), y, arg_names, wkn(n+1, t))
 }
 
 let wk = wkn(0)
 let wk_tele = wkn_tele(0)
+
+let (let*o) (a : Option.t('a), f : 'a => Option.t('b)) : Option.t('b) = switch(a) {
+    | None => None 
+    | Some(a) => f(a)
+}
+
+let rec inv_wkn(n : int, t : tm) : Option.t(tm) = switch(t) {
+    | Prop => Some(Prop)
+    | Typ => Some(Typ)
+    | In(t1, t2) => 
+        let*o t1' = inv_wkn(n, t1);
+        let*o t2' = inv_wkn(n, t2);
+        Some(In(t1', t2'))
+    | Arrow(te, t1) =>
+        let*o te' = inv_wkn_tele(n+1, te);
+        let*o t1' = inv_wkn(n+1, t1);
+        Some(Arrow(te', t1'))
+    | Ap(Index(x, _), _) when x == n => None
+    | Ap(Index(x, y), s1) when x > n => 
+        let*o s1' = inv_wkn_subst(n, s1)
+        Some(Ap(Index(x-1, y), s1'))
+    | Ap(Index(x, y), s1) => 
+        let*o s1' = inv_wkn_subst(n, s1)
+        Some(Ap(Index(x, y), s1'))
+    | Meta(Wkn(n', ms), m) when n == n' => Some(Meta(ms, m))
+    | Meta(_) => None
+    | Nonsense => Some(Nonsense)
+}
+
+and inv_wkn_tele(n : int, te : tele) : Option.t(tele) = switch(te) {
+    | EmptyTele => Some(EmptyTele)
+    | ConsP(te1, y, p) => 
+        let*o te1' = inv_wkn_tele(n, te1);
+        let*o p' = inv_wkn(n, p);
+        Some(ConsP(te1', y, p'))
+    | ConsT(te1, y, te2, t) => 
+        let*o te1' = inv_wkn_tele(n, te1);
+        let*o te2' = inv_wkn_tele(n+1, te2);
+        let*o t' = inv_wkn(n+1, t);
+        Some(ConsT(te1', y, te2', t'))
+}
+
+and inv_wkn_subst(n : int, s : subst) : Option.t(subst) = switch(s) {
+    | EmptySubst => Some(EmptySubst)
+    | ConsSubst(s', y, arg_names, t) => 
+        let*o s'' = inv_wkn_subst(n, s');
+        let*o t' = inv_wkn(n+1, t);
+        Some(ConsSubst(s'', y, arg_names, t'))
+}
+
 
 // let rec sub_shape(s : subst, te : tele) = switch(s, te) {
 //     | (Empty, Empty) => true 
@@ -149,6 +199,10 @@ let wk_tele = wkn_tele(0)
 //     | (Empty, _) | (Cons(_), _) => false
 // }
 
+let subn_meta_stack(n : int, s : subst, ms : meta_stack) : meta_stack = switch(ms) {
+    | Wkn(n', ms') when n == n' => ms'
+    | ms => Subn(n, s, ms)
+}
 
 // transforms [t] according to the substitution [s] acting on the [n]th index block (the [n]th telescope in the context)
 // precondition: [t] is well-formed in a context [c] with [n]th block (telescope) compatible with [s]
@@ -157,14 +211,14 @@ let rec subn(n : int, s : subst, t : tm) = switch(t) {
     | Typ => Typ
     | In(t1, t2) => In(subn(n, s, t1), subn(n, s, t2))
     | Arrow(te, t1) => 
-        let s' = wk_subst(0, s);
+        let s' = wkn_subst(0, s);
         Arrow(subn_tele(n+1, s', te), subn(n+1, s', t1))
     | Ap(Index(x, y), s1) when x > n => Ap(Index(x-1, y), sub_subst(n, s, s1))
     | Ap(Index(x, y), s1) when x < n => Ap(Index(x, y), sub_subst(n, s, s1))
     | Ap(Index(_n, y), s1) =>
         let s1' = sub_subst(n, s, s1);
         sub_ap(s, y, s1')
-    | Meta(ms, m) => Meta(Subn(n, s, ms), m)
+    | Meta(ms, m) => Meta(subn_meta_stack(n, s, ms), m)
     | Nonsense => Nonsense
 }
 
@@ -179,14 +233,14 @@ and subn_tele(n : int, s : subst, te : tele) = switch(te) {
     | EmptyTele => EmptyTele 
     | ConsP(te1, y, p) => ConsP(subn_tele(n, s, te1), y, subn(n, s, p))
     | ConsT(te1, y, te2, t) => 
-        let s' = wk_subst(0, s);
+        let s' = wkn_subst(0, s);
         ConsT(subn_tele(n, s, te1), y, subn_tele(n+1, s', te2), subn(n+1, s', t))
 }
 
 and sub_subst(n : int, s : subst, s1 : subst) = switch(s1) {
     | EmptySubst => EmptySubst 
     | ConsSubst(s1', y, arg_names, t) => 
-        let s' = wk_subst(0, s);
+        let s' = wkn_subst(0, s);
         ConsSubst(sub_subst(n, s, s1'), y, arg_names, subn(n+1, s', t))
 }
 

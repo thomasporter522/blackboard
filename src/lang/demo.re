@@ -740,9 +740,20 @@ let add_solution(sol1, re) = switch(re) {
     | Success(sol2) => Success(sol1 @ sol2)
 }
 
-// TODO: this needs to somehow invert the meta_stack
-let solve_meta_with_stack(_ms : meta_stack, m : meta, t : tm) : unification_result = 
-    Success([(m, t)])
+let rec inv_apply_stack(ms : meta_stack, t : tm) : Option.t(tm) = switch(ms) {
+    | Empty => Some(t)
+    | Wkn(n, ms) => {
+        let*o t' = inv_wkn(n, t);
+        inv_apply_stack(ms, t')
+    }
+    | Subn(n, _, ms) => inv_apply_stack(ms, wkn(n, t))
+}
+
+let solve_meta_with_stack(ms : meta_stack, m : meta, t : tm) : unification_result = 
+    switch(inv_apply_stack(ms, t)) {
+    | None => Failure 
+    | Some(t') => Success([(m, t')])
+    }
 
 let rec unify(t1 : tm, t2 : tm) : unification_result = switch(t1, t2) {
     | (Meta(ms1, Some(m1)), Meta(ms2, Some(m2))) when ms1 == ms2 && meta_equiv(m1, m2) => Success([])
@@ -802,7 +813,7 @@ and unify_tele(te1 : tele, te2 : tele) : unification_result = switch(te1, te2) {
 
 and unify_subst(su1 : subst, su2 : subst) : unification_result = switch(su1, su2) {
     | (EmptySubst, EmptySubst) => Success([])
-    | (ConsSubst(su1, _, args1, t1), ConsSubst(su2, _, args2, t2)) when args1 == args2 => 
+    | (ConsSubst(su1, _, args1, t1), ConsSubst(su2, _, args2, t2)) when equiv_subst_arg(args1, args2) => 
         switch(unify_subst(su1, su2)) {
         | Failure => Failure
         | Success(sol) =>
