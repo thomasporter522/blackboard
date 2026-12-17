@@ -4,7 +4,10 @@ open Print
 
 module PartialDerivation : {
     type t; 
-    let init : judgment => result(t, error);
+    type state;
+    let init_tele : (ctx, tele) => (state, tele);
+    let init_tm : (ctx, tm) => (state, tm);
+    let init : (state, judgment) => result(t, error);
     let verify : (t, judgment) => bool;
     let complete : t => bool;
     let focused : t => result(judgment, error);
@@ -23,6 +26,7 @@ module PartialDerivation : {
     let realize_subst : (t, ctx, subst, tele) => (t, subst)
     let solve_meta : (t, meta, tm) => result(t, error)
     let solve_metas : (t, list((meta, tm))) => result(t, error)
+    let apply_solution_tele : (t, tele) => tele
 
     let weaken : (t, tm) => result(t, error);
     let cut : (t, name, tm) => result(t, error);
@@ -38,6 +42,8 @@ module PartialDerivation : {
 } = {
     module MetaSet = Set.Make(Meta);
     
+    type state = metastate;
+    
     // invariant: all terms have correct arities
     type t = {
         solved_metas : MetaMap.t(tm),
@@ -47,12 +53,22 @@ module PartialDerivation : {
         root : judgment,
     }
 
-    let init (j : judgment) : result(t, error) = {
-        let arity_errors = arity_check_judgment(j, MetaMap.empty);
+    let init_tele(c : ctx, te : tele) : (state, tele) = {
+        let (te, ms) = realize_metas_tele(c, te, {contexts: MetaMap.empty, count : 0});
+        (ms, te)
+    }
+
+    let init_tm(c : ctx, t : tm) : (state, tm) = {
+        let (t, ms) = realize_metas_tm(c, t, {contexts: MetaMap.empty, count : 0});
+        (ms, t)
+    }
+
+    let init (ms : state, j : judgment) : result(t, error) = {
+        let arity_errors = arity_check_judgment(j, ms.contexts);
         if(arity_errors != []) {
             Error(InvalidRoot(arity_errors))
         } else {
-            let (goal, ms) = realize_metas_judgment(j, {contexts: MetaMap.empty, count: 0});
+            let (goal, ms) = realize_metas_judgment(j, ms);
             Ok({
                 solved_metas : MetaMap.empty,
                 unsolved_metas : ms,
@@ -183,6 +199,8 @@ module PartialDerivation : {
         };
         List.fold_left(f, Ok(s), sol);
     }
+
+    let apply_solution_tele(s : t, te : tele) : tele = solve_meta_tele(s.solved_metas, te)
 
     let metas_refine (s : t, f : judgment => result((list(judgment), metastate), error)) : result(t, error) = {
         switch(s.focused) {

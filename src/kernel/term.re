@@ -520,6 +520,32 @@ let realize_metas_judgment(J(c, p) : judgment, mc : metastate) : (judgment, meta
     (J(c', p'), mc2)
 }
 
+let rec derealize_metas_tm(t : tm) : tm = switch(t) {
+    | Prop => Prop
+    | Typ => Typ
+    | In(t1, t2) => In(derealize_metas_tm(t1), derealize_metas_tm(t2))
+    | Arrow(te, t1) => Arrow(derealize_metas_tele(te), derealize_metas_tm(t1))
+    | Ap(x, s1) => Ap(x, derealize_metas_subst(s1))
+    | Meta(_, _) => Meta(Empty, None)
+    | Nonsense => Nonsense
+}
+and derealize_metas_tele(te : tele) : tele = switch(te) {
+    | EmptyTele => EmptyTele 
+    | ConsP(te1, y, p) => ConsP(derealize_metas_tele(te1), y, derealize_metas_tm(p))
+    | ConsT(p, te1, y, te2, t) =>
+        ConsT(p, derealize_metas_tele(te1), y, derealize_metas_tele(te2), derealize_metas_tm(t))
+}
+
+and derealize_metas_subst(s : subst) = switch(s) {
+    | EmptySubst => EmptySubst 
+    | ConsSubst(s, z, sa, t) => ConsSubst(derealize_metas_subst(s), z, sa, derealize_metas_tm(t))
+}
+
+let rec derealize_metas_ctx(c : ctx) : ctx = switch(c) {
+    | Empty => Empty
+    | Cons(c, te) => Cons(derealize_metas_ctx(c), derealize_metas_tele(te))
+}
+
 let meta_opt_mem(m : Option.t(meta), ms : MetaMap.t(ctx)) : bool = switch(m) {
     | None => true 
     | Some(m) => MetaMap.mem(m, ms)

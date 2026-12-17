@@ -23,7 +23,7 @@ const init_text =
 // `assume 
 // eq {A : type} (a : A) (b : A) : prop,
 // refl ; {A : type} -> (a : A) -> eq a a,
-// subst ; {A : type, a : A, b : A} -> eq a b -> (P (x : A) : prop) -> P a -> P b
+// subst ; {A : type, a : A, b : A} -> eq -> (P (x : A) : prop) -> P a -> P b
 // end
 // ?
 // `
@@ -53,33 +53,33 @@ end
 assume
 to (A B : type) : type,
 lam (A B : type) (body (a : A) : B) : to A B,
-ap (A B : type) (f : to A B) (a : A) : B
+ap {A B : type} (f : to A B) (a : A) : B
 end
 assume 
 list (A : type) : type,
 nil (A : type) : list A,
-cons (A : type) (hd : A) (tl : list A) : list A,
+cons {A : type} (hd : A) (tl : list A) : list A,
 fold (A M : type) (nilto : M) (consto (hd : A) (rc : M) : M) 
   : to (list A) M,
 ind ; (
     A : type, 
     P (l : list A) : prop, 
     nilcase ; P (nil A), 
-    conscase ; (hd : A) -> (tl : list A) -> P tl -> P (cons A hd tl)
+    conscase ; (hd : A) -> (tl : list A) -> P tl -> P (cons hd tl)
   ) -> 
   (l : list A) -> P l
 end 
 assume 
-compose (A B C : type) (f : to A B) (g : to B C) : to A C,
+compose {A B C : type} (f : to A B) (g : to B C) : to A C,
 compose-eq ; (A B C : type) -> (f : to A B) -> (g : to B C) -> (a : A) ->
-  eq (ap A C (compose A B C f g) a) (ap B C g (ap A B f a))
+  eq (ap (compose f g) a) (ap g (ap f a))
 end
 assume 
-map (A B : type) (f : to A B) (l : list A) : list B,
+map {A B : type} (f : to A B) (l : list A) : list B,
 map-nil ; (A B : type) -> (f : to A B) -> 
-  eq (map A B f (nil A)) (nil B),
+  eq (map f (nil A)) (nil B),
 map-cons ; (A B : type) -> (f : to A B) -> (hd : A) -> (tl : list A) -> 
-  eq (map A B f (cons A hd tl)) (cons B (ap A B f hd) (map A B f tl))
+  eq (map f (cons hd tl)) (cons (ap f hd) (map f tl))
 end 
 prove
 eq-sym ; (A : type, a : A, b : A, e ; eq a b) -> eq b a
@@ -88,7 +88,7 @@ given (A : type, a : A, b : A, e ; eq a b).
 subst (A := A, a := a, b := b) e (P x := eq x a) (refl (A := A, a := a))
 end
 prove
-eq-trans ; (A : type, a : A, b : A, c : A, e1 ; eq a b, e2 ; eq b c) -> eq a c
+eq-trans ; (A : type, a : A, b : A, c : A, e1 ; eq a b, e2 ; eq b c) -> eq
 by
 given (A : type, a : A, b : A, c : A, e1 ; eq a b, e2 ; eq b c).
 subst (A := A, a := b, b := c) e2 (P x := eq a x) e1
@@ -101,64 +101,64 @@ subst (A := A, a := a, b := b) e (P x := eq (f a) (f x)) (refl (A := B, a := f a
 end
 prove
 map-fusion ; (A B C : type, f : to A B, g : to B C, l : list A) ->
-  eq (map B C g (map A B f l)) (map A C (compose A B C f g) l)
+  eq (map g (map f l)) (map (compose f g) l)
 by
 given (A : type, B : type, C : type, f : to A B, g : to B C, l : list A).
 ind (
   A := A,
-  P l := eq (map B C g (map A B f l)) (map A C (compose A B C f g) l),
+  P l := eq (map g (map f l)) (map (compose f g) l),
   eq-trans (
     A := list C,
-    a := map B C g (map A B f (nil A)),
+    a := map g (map f (nil A)),
     b := nil C,
-    c := map A C (compose A B C f g) (nil A),
+    c := map (compose f g) (nil A),
     eq-trans (
       A := list C,
-      a := map B C g (map A B f (nil A)),
-      b := map B C g (nil B),
+      a := map g (map f (nil A)),
+      b := map g (nil B),
       c := nil C,
-      eq-cong (A := list B, B := list C, f x := map B C g x,
-        a := map A B f (nil A), b := nil B,
+      eq-cong (A := list B, B := list C, f x := map g x,
+        a := map f (nil A), b := nil B,
         map-nil (A := A, B := B) (f := f)),
       map-nil (A := B, B := C) (f := g)),
-    eq-sym (A := list C, a := map A C (compose A B C f g) (nil A), b := nil C,
-      map-nil (A := A, B := C) (f := compose A B C f g))),
+    eq-sym (A := list C, a := map (compose f g) (nil A), b := nil C,
+      map-nil (A := A, B := C) (f := compose f g))),
   given hd : A.
   given tl : list A.
-  given ih ; eq(map B C g (map A B f tl)) (map A C (compose A B C f g) tl).
+  given ih ; eq (map g (map f tl)) (map (compose f g) tl).
   eq-trans (
     A := list C,
-    a := map B C g (map A B f (cons A hd tl)),
-    b := map B C g (cons B (ap A B f hd) (map A B f tl)),
-    c := map A C (compose A B C f g) (cons A hd tl),
-    eq-cong (A := list B, B := list C, f x := map B C g x,
-      a := map A B f (cons A hd tl), b := cons B (ap A B f hd) (map A B f tl),
+    a := map g (map f (cons hd tl)),
+    b := map g (cons (ap f hd) (map f tl)),
+    c := map (compose f g) (cons hd tl),
+    eq-cong (A := list B, B := list C, f x := map g x,
+      a := map f (cons hd tl), b := cons (ap f hd) (map f tl),
       map-cons (A := A, B := B) (f := f) (hd := hd) (tl := tl)),
     eq-trans (
       A := list C,
-      a := map B C g (cons B (ap A B f hd) (map A B f tl)),
-      b := cons C (ap B C g (ap A B f hd)) (map B C g (map A B f tl)),
-      c := map A C (compose A B C f g) (cons A hd tl),
-      map-cons (A := B, B := C) (f := g) (hd := ap A B f hd) (tl := map A B f tl),
+      a := map g (cons (ap f hd) (map f tl)),
+      b := cons (ap g (ap f hd)) (map g (map f tl)),
+      c := map (compose f g) (cons hd tl),
+      map-cons (A := B, B := C) (f := g) (hd := ap f hd) (tl := map f tl),
       eq-trans (
         A := list C,
-        a := cons C (ap B C g (ap A B f hd)) (map B C g (map A B f tl)),
-        b := cons C (ap B C g (ap A B f hd)) (map A C (compose A B C f g) tl),
-        c := map A C (compose A B C f g) (cons A hd tl),
-        eq-cong (A := list C, B := list C, f x := cons C (ap B C g (ap A B f hd)) x,
-          a := map B C g (map A B f tl), b := map A C (compose A B C f g) tl, ih),
+        a := cons (ap g (ap f hd)) (map g (map f tl)),
+        b := cons (ap g (ap f hd)) (map (compose f g) tl),
+        c := map (compose f g) (cons hd tl),
+        eq-cong (A := list C, B := list C, f x := cons (ap g (ap f hd)) x,
+          a := map g (map f tl), b := map (compose f g) tl, ih),
         eq-sym (
           A := list C,
-          a := map A C (compose A B C f g) (cons A hd tl),
-          b := cons C (ap B C g (ap A B f hd)) (map A C (compose A B C f g) tl),
+          a := map (compose f g) (cons hd tl),
+          b := cons (ap g (ap f hd)) (map (compose f g) tl),
           eq-trans (
             A := list C,
-            a := map A C (compose A B C f g) (cons A hd tl),
-            b := cons C (ap A C (compose A B C f g) hd) (map A C (compose A B C f g) tl),
-            c := cons C (ap B C g (ap A B f hd)) (map A C (compose A B C f g) tl),
-            map-cons (A := A, B := C) (f := compose A B C f g) (hd := hd) (tl := tl),
-            eq-cong (A := C, B := list C, f x := cons C x (map A C (compose A B C f g) tl),
-              a := ap A C (compose A B C f g) hd, b := ap B C g (ap A B f hd),
+            a := map (compose f g) (cons hd tl),
+            b := cons (ap (compose f g) hd) (map (compose f g) tl),
+            c := cons (ap g (ap f hd)) (map (compose f g) tl),
+            map-cons (A := A, B := C) (f := compose f g) (hd := hd) (tl := tl),
+            eq-cong (A := C, B := list C, f x := cons x (map (compose f g) tl),
+              a := ap (compose f g) hd, b := ap g (ap f hd),
               compose-eq (A := A, B := B, C := C) (f := f) (g := g) (a := hd)))))))) (l := l)
 end
 ?

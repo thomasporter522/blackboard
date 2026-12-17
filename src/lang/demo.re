@@ -764,6 +764,11 @@ let rec unify(t1 : tm, t2 : tm) : unification_result = switch(t1, t2) {
     | (Meta(_, None), _)
     | (_, Meta(_, None)) => failwith("cannot unifiy unrealized terms")
     | (Meta(ms1, Some(m1)), Meta(ms2, Some(m2))) when ms1 == ms2 && meta_equiv(m1, m2) => Success([])
+    | (Meta(ms1, Some(m1)), Meta(ms2, Some(m2))) => 
+        switch(solve_meta_with_stack(ms1, m1, Meta(ms2, Some(m2)))) {
+        | Success(sol) => Success(sol)
+        | Failure => solve_meta_with_stack(ms2, m2, Meta(ms1, Some(m1)))
+        }
     | (Meta(ms, Some(m)), t)
     | (t, Meta(ms, Some(m))) => solve_meta_with_stack(ms, m, t)
     | (Prop, Prop)
@@ -1126,10 +1131,10 @@ and check_demo(s : t, d : demo) : demo_result =
 // //     }
 // // }
 
-let check_demo_root(root : judgment, d : demo, complete_range : (int, int), tidy : bool) : report = {
-    switch(init(root)) {
+let check_demo_root(ms : PartialDerivation.state, root : judgment, d : demo, complete_range : (int, int), tidy : bool, cte : tele) : (report, tele) = {
+    switch(init(ms, root)) {
     | Error(e) => 
-        {
+        ({
             open_goals: [],
             meta_solutions: [],
             completes: [],
@@ -1137,13 +1142,17 @@ let check_demo_root(root : judgment, d : demo, complete_range : (int, int), tidy
                 message : e, 
                 range : complete_range
                 }]
-        };
+        }, cte)
     | Ok(initial) => 
-         let (s, r) = check_demo(initial, d);
+        let (s, r) = check_demo(initial, d);
+        let cte = apply_solution_tele(s, cte);
+        let cte = derealize_metas_tele(cte);
         let r' = verify(s, root) ? r : {...r, errors: r.errors @ [{
             message : GoalsRemain, 
             range : complete_range
         }]};
-        if(complete(s) && tidy) { {...r', completes : r'.completes @ [complete_range]} } else r'
+        if(complete(s) && tidy) { 
+            ({...r', completes : r'.completes @ [complete_range]}, cte)
+        } else (r', cte)
     }
 }
