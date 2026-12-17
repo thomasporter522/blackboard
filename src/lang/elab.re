@@ -18,15 +18,6 @@ let rec names_of_tele(te : list(surface_tele_entry)) = {
     List.fold_left(f, EmptyTele, te)
 }
 
-let rec subst_args_of_tele(te : tele) : subst_args = switch(te) {
-    | EmptyTele => EmptySubstArgs
-    | ConsP(te', _, _) => subst_args_of_tele(te')
-    | ConsT(_, te', z, arg_te, _) => 
-        let s = subst_args_of_tele(te');
-        let arg_s = subst_args_of_tele(arg_te);
-        ConsSubstArgs(s, z, arg_s)
-}
-
 let rec rename_tele_with_subst_args(te : tele, args : surface_subst_args) : result((tele, subst_args), error) = switch(te, args) {
     | (EmptyTele, EmptySurfaceSubstArgs) => Ok((EmptyTele, EmptySubstArgs))
     | (ConsP(te', z, p), args) => 
@@ -62,7 +53,7 @@ let rec tm_of_surface (c : ctx, t : surface_tm) : (tm, list(ranged_error)) = swi
             }
         | Error(_) => (Nonsense, [err(FreeVar(z), r)])
         }
-    | SurfaceMeta(_) => (Meta(Empty, None), [])
+    | SurfaceMeta(_) => (Blank, [])
     | SurfaceNonsense => (Nonsense, []);
 }
 and contained_tele_of_surface(c, te) : (tele, list(ranged_error)) = {
@@ -94,7 +85,7 @@ and subst_of_surface_rev(c : ctx, r : range, s : list(surface_subst_entry), te :
         let** s' = subst_of_surface_rev(c, r, s, te');
         let s3 = {
             let*o s2 = s';
-            Some(ConsSubst(s2, Name("_"), subst_args_of_tele(args_te), Meta(Empty, None)))
+            Some(ConsSubst(s2, Name("_"), subst_args_of_tele(args_te), Blank))
         };
         (s3, [])
     | (ConsT(Explicit, te', _, args_te, _), [SurfaceSubstEntry(z, args, t), ... s']) => 

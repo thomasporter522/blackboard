@@ -290,7 +290,7 @@ let rec split_demo_subst(r : range, c : ctx, te : tele, dsub : surface_demo_subs
         ((sub, ds @ [d]), [])
     | (ConsT(Implicit, te', _, args_te, _), dsub) => 
         let** (sub, ds) = split_demo_subst(r, c, te', dsub);
-        ((ConsSubst(sub, Name("_"), subst_args_of_tele(args_te), Meta(Empty, None)), ds @ [Obvious(r)]), [])
+        ((ConsSubst(sub, Name("_"), subst_args_of_tele(args_te), Blank), ds @ [Obvious(r)]), [])
     | (ConsT(Explicit, te', _, args_te, _), ConsSurfaceDemoS(r, dsub', z, sargs, p)) =>
         let** (sub, ds) = split_demo_subst(r, c, te', dsub');
         switch(rename_tele_with_subst_args(args_te, sargs)) {
@@ -381,7 +381,8 @@ let rec infer_typ(c : ctx, a : tm) : result(tm, error) = switch(a) {
     | Ap(x, su) =>
         let* (_, t) = lookup_index_term(c, x);
         Ok(sub(su, t))
-    | Meta(_) => Error(CannotInferTypeMeta)
+    | Meta(_)
+    | Blank => Error(CannotInferTypeMeta)
     | Nonsense => Error(CannotInferTypeNonsense)
 }
 
@@ -745,32 +746,33 @@ let add_solution(sol1, re) = switch(re) {
     | Success(sol2) => Success(sol1 @ sol2)
 }
 
-let rec inv_apply_stack(ms : meta_stack, t : tm) : Option.t(tm) = switch(ms) {
-    | Empty => Some(t)
-    | Wkn(n, ms) => {
-        let*o t' = inv_wkn(n, t);
-        inv_apply_stack(ms, t')
-    }
-    | Subn(n, _, ms) => inv_apply_stack(ms, wkn(n, t))
-}
+let rec inv_apply_full_subst(fs : full_subst, t : tm) : Option.t(tm) = failwith("todo")
+// switch(ms) {
+//     | Empty => Some(t)
+//     | Wkn(n, ms) => {
+//         let*o t' = inv_wkn(n, t);
+//         inv_apply_stack(ms, t')
+//     }
+//     | Subn(n, _, ms) => inv_apply_stack(ms, wkn(n, t))
+// }
 
-let solve_meta_with_stack(ms : meta_stack, m : meta, t : tm) : unification_result = 
-    switch(inv_apply_stack(ms, t)) {
+let solve_meta_with_full_subst(ms : full_subst, m : meta, t : tm) : unification_result = 
+    switch(inv_apply_full_subst(ms, t)) {
     | None => Failure 
     | Some(t') => Success([(m, t')])
     }
 
 let rec unify(t1 : tm, t2 : tm) : unification_result = switch(t1, t2) {
-    | (Meta(_, None), _)
-    | (_, Meta(_, None)) => failwith("cannot unifiy unrealized terms")
-    | (Meta(ms1, Some(m1)), Meta(ms2, Some(m2))) when ms1 == ms2 && meta_equiv(m1, m2) => Success([])
-    | (Meta(ms1, Some(m1)), Meta(ms2, Some(m2))) => 
-        switch(solve_meta_with_stack(ms1, m1, Meta(ms2, Some(m2)))) {
+    | (Blank, _)
+    | (_, Blank) => failwith("cannot unifiy unrealized terms")
+    | (Meta(ms1, m1), Meta(ms2, m2)) when ms1 == ms2 && meta_equiv(m1, m2) => Success([])
+    | (Meta(ms1, m1), Meta(ms2, m2)) => 
+        switch(solve_meta_with_full_subst(ms1, m1, Meta(ms2, m2))) {
         | Success(sol) => Success(sol)
-        | Failure => solve_meta_with_stack(ms2, m2, Meta(ms1, Some(m1)))
+        | Failure => solve_meta_with_full_subst(ms2, m2, Meta(ms1, m1))
         }
-    | (Meta(ms, Some(m)), t)
-    | (t, Meta(ms, Some(m))) => solve_meta_with_stack(ms, m, t)
+    | (Meta(ms, m), t)
+    | (t, Meta(ms, m)) => solve_meta_with_full_subst(ms, m, t)
     | (Prop, Prop)
     | (Typ, Typ) => Success([])  
     | (In(t1, t2), In(t3, t4)) =>
