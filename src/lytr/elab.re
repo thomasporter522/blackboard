@@ -3,6 +3,7 @@ open Lang.Demo
 module Term = Kernel.Term;
 
 type error = Term.ranged_error;
+type plicit = Term.plicit;
 type surface_tele_entry = Term.surface_tele_entry;
 let err = Term.err;
 let whole_range = Language.whole_range;
@@ -14,8 +15,8 @@ let (let*) (f : ('a, list('b)), b : 'a => ('c, list('b))) : ('c, list('b)) = {
     (c, l1 @ l2)
 }
 
-let consDemoTs (te : surface_demo_tele, zs, args , t, d : demo) : surface_demo_tele = {
-    let f(acc : surface_demo_tele, z) : surface_demo_tele = ConsSurfaceDemoT(acc, z, args, t, d);
+let consDemoTs (p : plicit, te : surface_demo_tele, zs, args , t, d : demo) : surface_demo_tele = {
+    let f(acc : surface_demo_tele, z) : surface_demo_tele = ConsSurfaceDemoT(p, acc, z, args, t, d);
     List.fold_left(f, te, zs)
 }
 
@@ -107,9 +108,10 @@ and elab_term(t : Language.abstract_term) : (Term.surface_tm, list(error)) = {
         | _ => (SurfaceNonsense, [err(NonVarApHead, r)])
         }
     | Infix(Arrow,_, t1, _, _, t2) => 
-        let* t1' = elab_telescope(t1);
+        let* t1' = elab_telescope(Explicit, t1);
         let* t2' = elab_term(t2);
         (Term.SurfaceArrow(t1', t2'), [])
+    | Braces(_)
     | Atom(Hole,_) 
     | Atom(Interaction,_) 
     | Atom(Check,_) 
@@ -161,7 +163,7 @@ and elab_demo_entry_lhs(t : Language.abstract_term) : (Option.t((list(Term.name)
         }
     | Ap(_, t1, _, t2) => 
         let* t1' = elab_demo_entry_lhs(t1);
-        let* t2' = elab_demo_entry(t2);
+        let* t2' = elab_demo_entry(Explicit, t2);
         switch(t1', t2') {
         | (None, _)
         | (_, None) => (None, [])
@@ -171,15 +173,16 @@ and elab_demo_entry_lhs(t : Language.abstract_term) : (Option.t((list(Term.name)
     }
 }
 
-and elab_demo_entry(t : Language.abstract_term) : (Option.t(surface_demo_tele => surface_demo_tele), list(error)) = {
+and elab_demo_entry(p : plicit, t : Language.abstract_term) : (Option.t(surface_demo_tele => surface_demo_tele), list(error)) = {
     switch(t) {
-    | Parens(_, t) => elab_demo_entry_span(t);
+    | Parens(_, t) => elab_demo_entry_span(p, t);
+    | Braces(_, t) => elab_demo_entry_span(Implicit, t);
     | Infix(Colon, r, x, _, _, t) => 
         let* x' = elab_demo_entry_lhs(x);
         let* t' = elab_term(t);
         switch(x') {
         | None => (None, [])
-        | Some((zs, args)) => (Some(dte => consDemoTs(dte, zs, args, t', Obvious(r))), [])
+        | Some((zs, args)) => (Some(dte => consDemoTs(p, dte, zs, args, t', Obvious(r))), [])
         }
     | ColonValid(_, x, _, t, _, d) => 
         let* x' = elab_demo_entry_lhs(x);
@@ -187,7 +190,7 @@ and elab_demo_entry(t : Language.abstract_term) : (Option.t(surface_demo_tele =>
         let* d' = elab_demo(d);
         switch(x') {
         | None => (None, [])
-        | Some((zs, args)) => (Some(dte => consDemoTs(dte, zs, args, t', d')), [])
+        | Some((zs, args)) => (Some(dte => consDemoTs(p, dte, zs, args, t', d')), [])
         }
     | Infix(Semicolon, r, Atom(Ident(z), _), _, _, t) => 
         let* t' = elab_term(t);
@@ -200,13 +203,13 @@ and elab_demo_entry(t : Language.abstract_term) : (Option.t(surface_demo_tele =>
     }
 }
 
-and elab_demo_entry_span(t : Language.abstract_span) : (Option.t(surface_demo_tele => surface_demo_tele), list(error)) = {
+and elab_demo_entry_span(p : plicit, t : Language.abstract_span) : (Option.t(surface_demo_tele => surface_demo_tele), list(error)) = {
     switch(t) {
     | Empty(_) => (None, [])
-    | Single(_ss1, t, _ss2, _r) => elab_demo_entry(t)
+    | Single(_ss1, t, _ss2, _r) => elab_demo_entry(p, t)
     | Multiple([], _, _) => failwith("impossible")
     | Multiple([t,..._], _, r) => 
-        let* t' = elab_demo_entry(t);
+        let* t' = elab_demo_entry(p, t);
         (t', [err(Multiple, r)])
     }
 }
@@ -215,9 +218,9 @@ and elab_demo_tele(t : Language.abstract_term) : (Option.t(surface_demo_tele), l
     switch(t) {
     | Parens(_, t) => elab_demo_tele_span(t);
     | Commas(_, first, _, middle, _, last) => 
-        let middles = List.map(elab_demo_entry_span, middle);
-        let (first', first_errors) = elab_demo_entry(first);
-        let (last', last_errors) = elab_demo_entry(last);
+        let middles = List.map(elab_demo_entry_span(Explicit), middle);
+        let (first', first_errors) = elab_demo_entry(Explicit, first);
+        let (last', last_errors) = elab_demo_entry(Explicit, last);
         let middle_terms = List.map(fst, middles);
         let middle_errors = List.concat_map(snd, middles);
         let folder(a, f) = switch(f) {
@@ -227,7 +230,7 @@ and elab_demo_tele(t : Language.abstract_term) : (Option.t(surface_demo_tele), l
         let dte = List.fold_left(folder, EmptySurfaceDemoTele, [first'] @  middle_terms @ [last']);
         (Some(dte), first_errors @ middle_errors @ last_errors)
     | _ => 
-        let* x' = elab_demo_entry(t);
+        let* x' = elab_demo_entry(Explicit, t);
         switch(x') {
         | None => (None, [])
         | Some(t') => (Some(t'(EmptySurfaceDemoTele)), [])
@@ -427,7 +430,7 @@ and elab_entry_lhs(t : Language.abstract_term) : (Option.t((list(Term.name), lis
         }
     | Ap(_, t1, _, t2) => 
         let* t1' = elab_entry_lhs(t1);
-        let* t2' = elab_entry(t2);
+        let* t2' = elab_entry(Explicit, t2);
         switch(t1', t2') {
         | (None, _)
         | (_, None) => (None, [])
@@ -437,15 +440,16 @@ and elab_entry_lhs(t : Language.abstract_term) : (Option.t((list(Term.name), lis
     }
 }
 
-and elab_entry(t : Language.abstract_term) :  (Option.t(surface_tele_entry), list(error)) = {
+and elab_entry(p : plicit, t : Language.abstract_term) :  (Option.t(surface_tele_entry), list(error)) = {
     switch(t) {
-    | Parens(_, t) => elab_entry_span(t);
+    | Parens(_, t) => elab_entry_span(p, t);
+    | Braces(_, t) => elab_entry_span(Implicit, t);
     | Infix(Colon, _, x, _, _, t) => 
         let* x' = elab_entry_lhs(x);
         let* t' = elab_term(t);
         switch(x') {
         | None => (None, [])
-        | Some((zs, args)) => (Some(Term.SurfaceTeleEntryT(zs, args, t')), [])
+        | Some((zs, args)) => (Some(Term.SurfaceTeleEntryT(p, zs, args, t')), [])
         }
     | Infix(Semicolon, _, Atom(Ident(z), _), _, _, t) => 
         let* t' = elab_term(t);
@@ -456,29 +460,30 @@ and elab_entry(t : Language.abstract_term) :  (Option.t(surface_tele_entry), lis
     }
 }
 
-and elab_entry_span(t : Language.abstract_span) : (Option.t(surface_tele_entry), list(error)) = {
+and elab_entry_span(p : plicit, t : Language.abstract_span) : (Option.t(surface_tele_entry), list(error)) = {
     switch(t) {
     | Empty(_) => (None, [])
-    | Single(_ss1, t, _ss2, _r) => elab_entry(t)
+    | Single(_ss1, t, _ss2, _r) => elab_entry(p, t)
     | Multiple([], _, _) => failwith("impossible")
     | Multiple([t,..._], _, r) => 
-        let* t' = elab_entry(t);
+        let* t' = elab_entry(p, t);
         (t', [err(Multiple, r)])
     }
 }
 
-and elab_telescope(t : Language.abstract_term) : (list(surface_tele_entry), list(error)) = {
+and elab_telescope(p : plicit, t : Language.abstract_term) : (list(surface_tele_entry), list(error)) = {
     switch(t) {
-    | Parens(_, t) => elab_telescope_span(t);
+    | Parens(_, t) => elab_telescope_span(p, t);
+    | Braces(_, t) => elab_telescope_span(Implicit, t);
     | Commas(_, first, _, middle, _, last) => 
-        let middles = List.map(elab_entry_span, middle);
-        let (first', first_errors) = elab_entry(first);
-        let (last', last_errors) = elab_entry(last);
+        let middles = List.map(elab_entry_span(p), middle);
+        let (first', first_errors) = elab_entry(p, first);
+        let (last', last_errors) = elab_entry(p, last);
         let middle_terms = List.map(fst, middles);
         let middle_errors = List.concat_map(snd, middles);
         (List.filter_map(x => x, [first'] @  middle_terms @ [last']), first_errors @ middle_errors @ last_errors)
     | _ => 
-        let* x' = elab_entry(t);
+        let* x' = elab_entry(p, t);
         switch(x') {
         | None => ([], [])
         | Some(t') => ([t'], [])
@@ -486,13 +491,13 @@ and elab_telescope(t : Language.abstract_term) : (list(surface_tele_entry), list
     }
 }
 
-and elab_telescope_span(t : Language.abstract_span) : (list(surface_tele_entry), list(error)) = {
+and elab_telescope_span(p : plicit, t : Language.abstract_span) : (list(surface_tele_entry), list(error)) = {
     switch(t) {
     | Empty(_) => ([], [])
-    | Single(_ss1, t, _ss2, _r) => elab_telescope(t)
+    | Single(_ss1, t, _ss2, _r) => elab_telescope(p, t)
     | Multiple([], _, _) => failwith("impossible")
     | Multiple([t,..._], _, r) =>
-        let* sg = elab_telescope(t);
+        let* sg = elab_telescope(p, t);
         (sg, [err(Multiple, r)])
     }
 }
@@ -510,7 +515,7 @@ let rec elab_program(t : Language.abstract_term) : (surface_program, list(error)
         | Some(sg'') => (SurfaceAssume(r, es == [], sg'', p'), es) 
         }
     | Construct(r, sg, demo, _, p) => 
-        let (sg', es) = elab_telescope_span(sg);
+        let (sg', es) = elab_telescope_span(Explicit, sg);
         let* demo' =  elab_demo_span(demo);
         let* p' =  elab_program(p);
         (SurfaceConstruct(r, es == [], sg', demo', p'), es)

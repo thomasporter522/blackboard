@@ -43,6 +43,7 @@ type prefix =
 type abstract_term =
     | Atom(atom, range)
     | Parens(range, abstract_span)
+    | Braces(range, abstract_span)
     | Infix(infix, range, abstract_term, list(secondary), list(secondary), abstract_term)
     | Prefix(prefix, range, list(secondary), abstract_term)
     | Commas(range, abstract_term, list(secondary), list(abstract_span), list(secondary), abstract_term)
@@ -80,6 +81,7 @@ let combine_ranges((a, _), (_, b)) = (a, b)
 
 let rec whole_range(a : abstract_term) : range = switch(a) {
     | Parens(r, _) 
+    | Braces(r, _) 
     | Atom(_, r) => r
     | Commas(_, t1,_, _, _, t2) 
     | Ap(_, t1, _, t2)

@@ -245,7 +245,7 @@ module PartialDerivation : {
     let rec valid_tele(c : ctx, te : tele) = switch(te) {
         | EmptyTele => []
         | ConsP(te1, _, p) => valid_tele(c, te1) @ [J(c, In(p, Prop))]
-        | ConsT(te1, _, te2, t) => valid_tele(c, te1) @ valid_tele(Cons(c, te2), te2) @ [J(Cons(c, te2), In(t, Typ))]
+        | ConsT(_, te1, _, te2, t) => valid_tele(c, te1) @ valid_tele(Cons(c, te2), te2) @ [J(Cons(c, te2), In(t, Typ))]
     }
 
     let arrow_formation (s : t) : result(t, error) = refine(s, j => {
@@ -274,7 +274,7 @@ module PartialDerivation : {
     let rec subst_tele(c : ctx, s : subst, te : tele) : list(judgment) = switch(s, te) {
         | (EmptySubst, EmptyTele) => []
         | (s, ConsP(te', _, p)) => subst_tele(c, s, te') @ [J(c, p)]
-        | (ConsSubst(s', _, args, t), ConsT(te', _, te2, ty)) when compatible_args(args, te2) => subst_tele(c, s', te') @ [J(Cons(c, te2), In(t, ty))]
+        | (ConsSubst(s', _, args, t), ConsT(_, te', _, te2, ty)) when compatible_args(args, te2) => subst_tele(c, s', te') @ [J(Cons(c, te2), In(t, ty))]
         | _ => failwith("misaligned")
     }
 

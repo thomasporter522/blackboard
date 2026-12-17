@@ -30,7 +30,7 @@ let rec check_program (p : program) : program_check_report = {
     switch(p) {
     | Empty => []
     | Assume(r, tidy, c, te, ds, p) =>
-        let goal = In(Arrow(ConsT(EmptyTele, Name("%M"), EmptyTele, Prop), Arrow(wkn_tele(1, te), var(1,0))), Prop);
+        let goal = In(Arrow(ConsT(Explicit, EmptyTele, Name("%M"), EmptyTele, Prop), Arrow(wkn_tele(1, te), var(1,0))), Prop);
         [check_demo_root(J(c, goal), seqs([Primitive(r, ArrowForm([Obvious(r), Primitive(r, ArrowForm(ds))])), Obvious(r)]), r, tidy),... check_program(p)]
     | Construct(r, tidy, c, ty, d, p) => [check_demo_root(J(c, ty), d, r, tidy),... check_program(p)]
     | Prove(r, tidy, c, ty, d, p) => [check_demo_root(J(c, ty), d, r, tidy),... check_program(p)]
@@ -39,7 +39,7 @@ let rec check_program (p : program) : program_check_report = {
 
 let goal_of_surface_signature(c : ctx, te : list(surface_tele_entry)) : tm = {
     let (te', _) = contained_tele_of_surface(Cons(Cons(c, EmptyTele), EmptyTele), te);
-    let m_prop = ConsT(EmptyTele, Name("M"), EmptyTele, Prop);
+    let m_prop = ConsT(Explicit, EmptyTele, Name("M"), EmptyTele, Prop);
     let portal = ConsP(EmptyTele, Name("_"), Arrow(te', var(2, 0)));
     Arrow(m_prop, Arrow(portal, var(1, 0)))
 }

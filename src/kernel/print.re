@@ -5,8 +5,8 @@ let string_of_index(Index(x, y) : term_index) = "!!" ++ string_of_int(x) ++ "." 
 
 let rec text_of_var_tele(te : tele, y : int, original : term_index) : string = switch(te) {
     | ConsP(te, _, _) => text_of_var_tele(te, y, original)
-    | ConsT(_, Name(z), _, _) when y == 0 => z
-    | ConsT(te, Name(z'), _, _) when y > 0 => 
+    | ConsT(_, _, Name(z), _, _) when y == 0 => z
+    | ConsT(_, te, Name(z'), _, _) when y > 0 => 
         let z = text_of_var_tele(te, y-1, original);
         z ++ (z == z' ? " (shadowed)" : "")
     | _ => "!!" ++ string_of_index(original)
@@ -15,7 +15,7 @@ let rec text_of_var_tele(te : tele, y : int, original : term_index) : string = s
 let rec shadowed(z : string, te) = switch(te) {
     | EmptyTele => false 
     | ConsP(te, _, _) => shadowed(z, te)
-    | ConsT(te, Name(z'), _, _) => z == z' || shadowed(z, te)
+    | ConsT(_, te, Name(z'), _, _) => z == z' || shadowed(z, te)
 }
 
 let rec text_of_index(c : ctx, i : term_index, original : term_index) : string = switch(c, i) {
@@ -94,8 +94,8 @@ and string_of_tele(lp: int, rp : int, c : ctx, te : tele) : string = switch(te) 
     | ConsP(te', Name(z), p) => 
         if(lp >= fst(comma_prec) || rp >= snd(comma_prec)) { wrap_tele(c, te) } else
         string_of_tele(lp, fst(comma_prec), c, te') ++ ", "  ++ string_of_tele_p(snd(comma_prec), rp, z, c, p)
-    | ConsT(EmptyTele, Name(z), te1, ty) => string_of_tele_t(lp, rp, z, te1, c, ty)
-    | ConsT(te', Name(z), te1, ty) => 
+    | ConsT(_, EmptyTele, Name(z), te1, ty) => string_of_tele_t(lp, rp, z, te1, c, ty)
+    | ConsT(_, te', Name(z), te1, ty) => 
         if(lp >= fst(comma_prec) || rp >= snd(comma_prec)) { wrap_tele(c, te) } else
         string_of_tele(lp, fst(comma_prec), c, te') ++ ", " ++ string_of_tele_t(snd(comma_prec), rp, z, te1, c, ty)
 }
@@ -128,10 +128,10 @@ and string_of_subst(c : ctx, s : subst) : string = switch(s) {
         ++ string_of_sub(z, c, args, t)
 }
 
-let rec strings_of_tele(c : ctx, te : tele) = switch(te) {
+let rec strings_of_tele(c : ctx, te : tele) : list(string) = switch(te) {
     | EmptyTele => []
     | ConsP(te', Name(z), p) => strings_of_tele(c, te') @ [string_of_tele_p(0, 0, z, c, p)]
-    | ConsT(te', Name(z), te1, ty) => strings_of_tele(c, te')  @ [string_of_tele_t(0, 0, z, te1, c, ty)]
+    | ConsT(_, te', Name(z), te1, ty) => strings_of_tele(c, te') @ [string_of_tele_t(0, 0, z, te1, c, ty)]
 }
 
 let rec strings_of_ctx(c : ctx) : list(string) = switch(c) {

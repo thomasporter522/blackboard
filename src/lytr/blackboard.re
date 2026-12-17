@@ -154,6 +154,8 @@ module BlackboardLanguage : Language = {
         [
         ("(_)", (c => (Default, [c], Default), 
             (_, _, m, _, r) => Parens(r, List.hd(m)))),
+        ("{_}", (c => (Default, [c], Default), 
+            (_, _, m, _, r) => Braces(r, List.hd(m)))),
         atom_form("?", Hole),
         atom_form("prop", Prop),
         atom_form("type", Type),

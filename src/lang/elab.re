@@ -1,7 +1,7 @@
 open Kernel.Term 
 
-let consTs (te : tele, zs : list(name), args : tele, t : tm) : tele = {
-    let f(acc : tele, z : name) : tele = ConsT(acc, z, args, t);
+let consTs (p : plicit, te : tele, zs : list(name), args : tele, t : tm) : tele = {
+    let f(acc : tele, z : name) : tele = ConsT(p, acc, z, args, t);
     List.fold_left(f, te, zs)
 }
 
@@ -13,7 +13,7 @@ let consSubsts (s : subst, zs : list(name), args : subst_args, t : tm) : subst =
 let rec names_of_tele(te : list(surface_tele_entry)) = {
     let f (acc : tele, e : surface_tele_entry) : tele = switch(e) {
     | SurfaceTeleEntryP(z, _) => ConsP(acc, z, Prop) // Prop is a placeholder
-    | SurfaceTeleEntryT(zs, args, _) => consTs(acc, zs, names_of_tele(args), Prop) // Prop is a placeholder
+    | SurfaceTeleEntryT(p, zs, args, _) => consTs(p, acc, zs, names_of_tele(args), Prop) // Prop is a placeholder
     }
     List.fold_left(f, EmptyTele, te)
 }
@@ -21,7 +21,7 @@ let rec names_of_tele(te : list(surface_tele_entry)) = {
 let rec subst_args_of_tele(te : tele) : subst_args = switch(te) {
     | EmptyTele => EmptySubstArgs
     | ConsP(te', _, _) => subst_args_of_tele(te')
-    | ConsT(te', z, arg_te, _) => 
+    | ConsT(_, te', z, arg_te, _) => 
         let s = subst_args_of_tele(te');
         let arg_s = subst_args_of_tele(arg_te);
         ConsSubstArgs(s, z, arg_s)
@@ -32,9 +32,9 @@ let rec rename_tele_with_subst_args(te : tele, args : surface_subst_args) : resu
     | (ConsP(te', z, p), args) => 
         let* (te'', s) = rename_tele_with_subst_args(te', args);
         Ok((ConsP(te'', z, p), s));
-    | (ConsT(te', _, args_te, ty), ConsSurfaceSubstArgs(args', z)) => 
+    | (ConsT(p, te', _, args_te, ty), ConsSurfaceSubstArgs(args', z)) => 
         let* (te'', s) = rename_tele_with_subst_args(te', args');
-        Ok((ConsT(te'', z, args_te, ty), ConsSubstArgs(s, z, subst_args_of_tele(args_te))))
+        Ok((ConsT(p, te'', z, args_te, ty), ConsSubstArgs(s, z, subst_args_of_tele(args_te))))
     | (EmptyTele, _) => Error(TooManyParams)
     | (_, EmptySurfaceSubstArgs) => Error(TooFewParams)
 }
@@ -75,11 +75,11 @@ and tele_of_surface (c : ctx, te : list(surface_tele_entry)) : (tele, list(range
         let** acc' = acc;
         let** t' = tm_of_surface(c, t);
         (ConsP(acc', z, t'), [])
-    | SurfaceTeleEntryT(zs, te, t) =>
+    | SurfaceTeleEntryT(p, zs, te, t) =>
         let** acc' = acc;
         let** te' = contained_tele_of_surface(c, te);
         let** t' = tm_of_surface(Cons(c, te'), t);
-        (consTs(acc', zs, te', t'), [])
+        (consTs(p, acc', zs, te', t'), [])
     };
     List.fold_left(f, (EmptyTele, []), te)
 }
@@ -90,7 +90,14 @@ and subst_of_surface(c : ctx, r : range, s : list(surface_subst_entry), te : tel
 and subst_of_surface_rev(c : ctx, r : range, s : list(surface_subst_entry), te : tele) : (Option.t(subst), list(ranged_error)) = switch(te, s) {
     | (EmptyTele, []) => (Some(EmptySubst), [])
     | (ConsP(te', _, _), s) => subst_of_surface_rev(c, r, s, te')
-    | (ConsT(te', _, args_te, _), [SurfaceSubstEntry(z, args, t), ... s']) => 
+    | (ConsT(Implicit, te', _, args_te, _), s) => 
+        let** s' = subst_of_surface_rev(c, r, s, te');
+        let s3 = {
+            let*o s2 = s';
+            Some(ConsSubst(s2, Name("_"), subst_args_of_tele(args_te), Meta(Empty, None)))
+        };
+        (s3, [])
+    | (ConsT(Explicit, te', _, args_te, _), [SurfaceSubstEntry(z, args, t), ... s']) => 
         let** s'' = subst_of_surface_rev(c, r, s', te');
         switch(rename_tele_with_subst_args(args_te, args)) {
         | Error(e) => (None, [err(e, r)])

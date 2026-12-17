@@ -13,9 +13,13 @@ type surface_subst_args =
     | EmptySurfaceSubstArgs 
     | ConsSurfaceSubstArgs(surface_subst_args, name)
 
+type plicit = 
+    | Implicit 
+    | Explicit
+
 type surface_tele_entry = 
     | SurfaceTeleEntryP(name, surface_tm)
-    | SurfaceTeleEntryT(list(name), list(surface_tele_entry), surface_tm)
+    | SurfaceTeleEntryT(plicit, list(name), list(surface_tele_entry), surface_tm)
 
 and surface_subst_entry = 
     | SurfaceSubstEntry(name, surface_subst_args, surface_tm)
@@ -50,7 +54,7 @@ and tm =
 and tele = 
     | EmptyTele
     | ConsP(tele, name, tm)
-    | ConsT(tele, name, tele, tm)
+    | ConsT(plicit, tele, name, tele, tm)
     
 and subst =
     | EmptySubst
@@ -65,7 +69,7 @@ let var(x, y) = Ap(Index(x, y), EmptySubst)
 let rec tele_length(te : tele) : int = switch(te) {
     | EmptyTele => 0 
     | ConsP(te, _, _)
-    | ConsT(te, _, _, _) => 1 + tele_length(te)
+    | ConsT(_, te, _, _, _) => 1 + tele_length(te)
 }
 
 let meta_equiv(m1 : meta, m2 : meta) = Meta.equiv(m1, m2)
@@ -97,7 +101,7 @@ let rec equiv(a1 : tm, a2 : tm) : bool = {
 and equiv_tele(a1 : tele, a2 : tele) : bool = switch(a1, a2) {
     | (EmptyTele, EmptyTele) => true 
     | (ConsP(a1, _, a2), ConsP(a3, _, a4)) => equiv_tele(a1, a3) && equiv(a2, a4)
-    | (ConsT(a1, _, a2, a3), ConsT(a4, _, a5, a6)) => equiv_tele(a1, a4) && equiv_tele(a2, a5) && equiv(a3, a6)
+    | (ConsT(p1, a1, _, a2, a3), ConsT(p2, a4, _, a5, a6)) => p1 == p2 && equiv_tele(a1, a4) && equiv_tele(a2, a5) && equiv(a3, a6)
     | (EmptyTele, _)
     | (ConsP(_), _)
     | (ConsT(_), _) => false
@@ -131,7 +135,7 @@ let rec wkn(n : int, t : tm) = switch(t) {
 and wkn_tele(n : int, te : tele) = switch(te) {
     | EmptyTele => EmptyTele 
     | ConsP(te1, y, p) => ConsP(wkn_tele(n, te1), y, wkn(n, p))
-    | ConsT(te1, y, te2, t) => ConsT(wkn_tele(n, te1), y, wkn_tele(n+1, te2), wkn(n+1, t))
+    | ConsT(p, te1, y, te2, t) => ConsT(p, wkn_tele(n, te1), y, wkn_tele(n+1, te2), wkn(n+1, t))
 }
 
 and wkn_subst(n : int, s : subst) = switch(s) {
@@ -176,11 +180,11 @@ and inv_wkn_tele(n : int, te : tele) : Option.t(tele) = switch(te) {
         let*o te1' = inv_wkn_tele(n, te1);
         let*o p' = inv_wkn(n, p);
         Some(ConsP(te1', y, p'))
-    | ConsT(te1, y, te2, t) => 
+    | ConsT(p, te1, y, te2, t) => 
         let*o te1' = inv_wkn_tele(n, te1);
         let*o te2' = inv_wkn_tele(n+1, te2);
         let*o t' = inv_wkn(n+1, t);
-        Some(ConsT(te1', y, te2', t'))
+        Some(ConsT(p, te1', y, te2', t'))
 }
 
 and inv_wkn_subst(n : int, s : subst) : Option.t(subst) = switch(s) {
@@ -232,9 +236,9 @@ and sub_ap(s : subst, y : int, args : subst) = switch(s, y) {
 and subn_tele(n : int, s : subst, te : tele) = switch(te) {
     | EmptyTele => EmptyTele 
     | ConsP(te1, y, p) => ConsP(subn_tele(n, s, te1), y, subn(n, s, p))
-    | ConsT(te1, y, te2, t) => 
+    | ConsT(p, te1, y, te2, t) => 
         let s' = wkn_subst(0, s);
-        ConsT(subn_tele(n, s, te1), y, subn_tele(n+1, s', te2), subn(n+1, s', t))
+        ConsT(p, subn_tele(n, s, te1), y, subn_tele(n+1, s', te2), subn(n+1, s', t))
 }
 
 and sub_subst(n : int, s : subst, s1 : subst) = switch(s1) {
@@ -250,7 +254,7 @@ let sub_tele = subn_tele(0)
 let rec compatible_args(args , te) : bool = switch(args, te) {
     | (EmptySubstArgs, EmptyTele) => true
     | (args, ConsP(te', _, _)) => compatible_args(args, te')
-    | (ConsSubstArgs(args', _, arg_args), ConsT(te', _, arg_te, _)) => compatible_args(arg_args, arg_te) && compatible_args(args', te')
+    | (ConsSubstArgs(args', _, arg_args), ConsT(_, te', _, arg_te, _)) => compatible_args(arg_args, arg_te) && compatible_args(args', te')
     | _ => false
 }
 
@@ -351,8 +355,8 @@ let ( let! ) = (x: result('a, 'b), f: 'b => result('a, 'b)): result('a, 'b) =>
 let rec index_of_name_tele(te : tele, z : name) : result(int, error) = {
     switch(te) {
     | ConsP(te', _, _) => index_of_name_tele(te', z)
-    | ConsT(_, z', _, _) when z' == z => Ok(0)
-    | ConsT(te', _, _, _) => 
+    | ConsT(_, _, z', _, _) when z' == z => Ok(0)
+    | ConsT(_, te', _, _, _) => 
         let* i = index_of_name_tele(te', z);
         Ok(i+1)
     | _ => Error(FreeVar(z))
@@ -378,7 +382,7 @@ let rec hyp_index_of_name_tele(te : tele, z : name) : result(int, error) = {
     | ConsP(te', _, _) => 
         let* i = hyp_index_of_name_tele(te', z);
         Ok(i+1)
-    | ConsT(te', _, _, _) => hyp_index_of_name_tele(te', z)
+    | ConsT(_, te', _, _, _) => hyp_index_of_name_tele(te', z)
     | _ => Error(FreeVar(z))
     }
 }
@@ -399,7 +403,7 @@ let rec hyp_index_of_name(c : ctx, z : name) : result(hyp_index, error) = {
 let rec lookup_index_prop_tele(te : tele, y : int) : result(tm, error) = switch(te) {
     | ConsP(_, _, p) when y == 0 => Ok(p)
     | ConsP(te', _, _) when y > 0 => lookup_index_prop_tele(te', y-1)
-    | ConsT(te', _, _, _) => lookup_index_prop_tele(te', y)
+    | ConsT(_, te', _, _, _) => lookup_index_prop_tele(te', y)
     | _ => Error(IndexScope)
     }
 
@@ -414,8 +418,8 @@ let rec lookup_index_prop(c : ctx, HypIndex(x, y) : hyp_index) : result(tm, erro
 }
 
 let rec lookup_index_term_tele(te : tele, y : int) : result((tele, tm), error) =  switch(te) {
-    | ConsT(_, _, te, t) when y == 0 => Ok((te, t))
-    | ConsT(te', _, _, _) when y > 0 => lookup_index_term_tele(te', y-1)
+    | ConsT(_, _, _, te, t) when y == 0 => Ok((te, t))
+    | ConsT(_, te', _, _, _) when y > 0 => lookup_index_term_tele(te', y-1)
     | ConsP(te', _, _) => lookup_index_term_tele(te', y)
     | _ => Error(IndexScope)
     }
@@ -485,17 +489,17 @@ and realize_metas_tele(c : ctx, te : tele, mc : metastate) : (tele, metastate) =
         let (te1', mc1) = realize_metas_tele(c, te1, mc);
         let (p', mc2) = realize_metas_tm(c, p, mc1);
         (ConsP(te1', y, p'), mc2)
-    | ConsT(te1, y, te2, t) =>
+    | ConsT(p, te1, y, te2, t) =>
         let (te1', mc1) = realize_metas_tele(c, te1, mc);
         let (te2', mc2) = realize_metas_tele(Cons(c, te2), te2, mc1);
         let (t', mc3) = realize_metas_tm(Cons(c, te2), t, mc2);
-        (ConsT(te1', y, te2', t'), mc3)
+        (ConsT(p, te1', y, te2', t'), mc3)
 }
 
 and realize_metas_subst(c : ctx, s : subst, te : tele, mc : metastate) : (subst, metastate) = switch(s, te) {
     | (EmptySubst, EmptyTele) => (EmptySubst, mc)
     | (s, ConsP(te', _, _)) => realize_metas_subst(c, s, te', mc)
-    | (ConsSubst(s', y, arg_names, t), ConsT(te', _, args_te, _)) => 
+    | (ConsSubst(s', y, arg_names, t), ConsT(_, te', _, args_te, _)) => 
         let (s'', mc1) = realize_metas_subst(c, s', te', mc);
         let (t', mc2) = realize_metas_tm(Cons(c, args_te), t, mc1);
         (ConsSubst(s'', y, arg_names, t'), mc2)
@@ -583,7 +587,7 @@ and solve_meta_meta_stack(sol : MetaMap.t(tm), ms : meta_stack) : meta_stack = s
 and solve_meta_tele(sol : MetaMap.t(tm), te : tele) = switch(te) {
     | EmptyTele => EmptyTele 
     | ConsP(te1, y, p) => ConsP(solve_meta_tele(sol, te1), y, solve_meta_tm(sol, p))
-    | ConsT(te1, y, te2, t) => ConsT(solve_meta_tele(sol, te1), y, solve_meta_tele(sol, te2), solve_meta_tm(sol, t))
+    | ConsT(p, te1, y, te2, t) => ConsT(p, solve_meta_tele(sol, te1), y, solve_meta_tele(sol, te2), solve_meta_tm(sol, t))
 }
 
 and solve_meta_subst(sol : MetaMap.t(tm), s : subst) = switch(s) {
@@ -622,7 +626,7 @@ let (let**) (f : ('a, list('b)), b : 'a => ('c, list('b))) : ('c, list('b)) = {
 let rec arity_check_relation_args(te : tele, s : subst_args) : list(error) = switch(te, s) {
     | (EmptyTele, EmptySubstArgs) => [] 
     | (ConsP(te', _, _), s) => arity_check_relation_args(te', s)
-    | (ConsT(te', _, arg_te, _), ConsSubstArgs(s', _, arg_args)) =>
+    | (ConsT(p, te', _, arg_te, _), ConsSubstArgs(s', _, arg_args)) =>
         arity_check_relation_args(te', s') @ arity_check_relation_args(arg_te, arg_args)
     | (EmptyTele, _) => [TooManyParams]
     | (_, EmptySubstArgs) => [TooFewParams]
@@ -656,7 +660,7 @@ let rec arity_equiv_tele(te1 : tele, te2 : tele) : list(error) = switch(te1, te2
     | (EmptyTele, EmptyTele) => [] 
     | (ConsP(te1', _, _), te2) => arity_equiv_tele(te1', te2)
     | (te1, ConsP(te2', _, _)) => arity_equiv_tele(te1, te2')
-    | (ConsT(te1', _, te3, _), ConsT(te2', _, te4, _)) => arity_equiv_tele(te3, te4) @ arity_equiv_tele(te1', te2')
+    | (ConsT(_, te1', _, te3, _), ConsT(_, te2', _, te4, _)) => arity_equiv_tele(te3, te4) @ arity_equiv_tele(te1', te2')
     | _ => [MetaStackMisalignment]
 }
 
@@ -668,12 +672,12 @@ let rec arity_equiv_ctx(c1 : ctx, c2 : ctx) : list(error) = switch(c1, c2) {
 
 let rec tele_of_subst_args(args) = switch(args) {
     | EmptySubstArgs => EmptyTele 
-    | ConsSubstArgs(xs, x, xxs) => ConsT(tele_of_subst_args(xs), x, tele_of_subst_args(xxs), Nonsense)
+    | ConsSubstArgs(xs, x, xxs) => ConsT(Explicit, tele_of_subst_args(xs), x, tele_of_subst_args(xxs), Nonsense)
 };
 
 let rec tele_of_subst(s : subst) = switch(s) {
     | EmptySubst => EmptyTele 
-    | ConsSubst(s, z, args, _) => ConsT(tele_of_subst(s), z, tele_of_subst_args(args), Nonsense)
+    | ConsSubst(s, z, args, _) => ConsT(Explicit, tele_of_subst(s), z, tele_of_subst_args(args), Nonsense)
 };
 
 // checks that each application in [t] is of the correct arity according to [c],
@@ -700,13 +704,13 @@ let rec arity_check(c : ctx, t : tm, mcs : MetaMap.t(ctx)) : list(error) = switc
 and arity_check_tele(c : ctx, te : tele, ms : MetaMap.t(ctx)) : list(error) = switch(te) {
     | EmptyTele => [] 
     | ConsP(te1, _, p) => arity_check_tele(c, te1, ms) @ arity_check(c, p, ms)
-    | ConsT(te1, _, te2, t) => arity_check_tele(c, te1, ms) @ arity_check_tele(Cons(c, te2), te2, ms) @ arity_check(Cons(c, te2), t, ms)
+    | ConsT(p, te1, _, te2, t) => arity_check_tele(c, te1, ms) @ arity_check_tele(Cons(c, te2), te2, ms) @ arity_check(Cons(c, te2), t, ms)
 }
 
 and arity_check_subst(c : ctx, s : subst, te : tele, ms : MetaMap.t(ctx)) : list(error) = switch(s, te) {
     | (EmptySubst, EmptyTele) => [] 
     | (s, ConsP(te', _, _)) => arity_check_subst(c, s, te', ms)
-    | (ConsSubst(s', _, args, t), ConsT(te', _, args_tele, _)) => 
+    | (ConsSubst(s', _, args, t), ConsT(_, te', _, args_tele, _)) => 
         arity_check(Cons(c, args_tele), t, ms) @
         arity_check_relation_args(args_tele, args) @
         arity_check_subst(c, s', te', ms)

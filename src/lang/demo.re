@@ -33,7 +33,7 @@ type primitive =
 and surface_demo_tele = 
     | EmptySurfaceDemoTele
     | ConsSurfaceDemoP(surface_demo_tele, name, surface_tm, demo)
-    | ConsSurfaceDemoT(surface_demo_tele, name, surface_demo_tele, surface_tm, demo)
+    | ConsSurfaceDemoT(plicit, surface_demo_tele, name, surface_demo_tele, surface_tm, demo)
 
 // surface version of a demo_subst, which is
 // a substitution (assignment of names to term telescope entries, possibly with arguments)
@@ -62,7 +62,7 @@ and tm_or_demo =
 type demo_tele = 
     | EmptyDemoTele
     | ConsDemoP(demo_tele, name, tm, demo)
-    | ConsDemoT(demo_tele, name, demo_tele, tm, demo)
+    | ConsDemoT(plicit, demo_tele, name, demo_tele, tm, demo)
 
 let seq(d1, d2) = Seq(d1, d2);
 
@@ -73,18 +73,20 @@ let seqs(ds) = switch(ds) {
 
 type report = {
     open_goals : list((judgment, (int, int))),
+    meta_solutions : list((ctx, tm, (int, int))),
     errors : list(ranged_error),
     completes : list((int, int))
 }
 
 let mk_report (open_goals : list((judgment, (int, int))), errors : list(ranged_error)) : report = {
-    open_goals, errors, completes: []
+    open_goals, errors, meta_solutions: [], completes: []
 }
 
 let pure_report : report = mk_report([], [])
 
 let merge_reports(r1 : report, r2 : report) : report = {
     open_goals : r1.open_goals @ r2.open_goals,
+    meta_solutions : r1.meta_solutions @ r2.meta_solutions,
     errors : r1.errors @ r2.errors,
     completes: r1.completes @ r2.completes,
 }
@@ -274,20 +276,23 @@ let rec split_demo_tele(c : ctx, dte : demo_tele) : (tele, list(demo)) = switch(
     | ConsDemoP(dte', z, p, d) => 
         let (te', ds) = split_demo_tele(c, dte');
         (ConsP(te', z, p), ds @ [d])
-    | ConsDemoT(dte', z, args, t, d) => 
+    | ConsDemoT(p, dte', z, args, t, d) => 
         let (te', ds1) = split_demo_tele(c, dte');
         let (args', ds2) = split_demo_tele(c, args);
-        (ConsT(te', z, args', t), ds1 @ ds2 @ [d])
+        (ConsT(p, te', z, args', t), ds1 @ ds2 @ [d])
 };
 
-let rec split_demo_subst(c : ctx, te : tele, dsub : surface_demo_subst) : ((subst, list(demo)), list(ranged_error)) = {
+let rec split_demo_subst(r : range, c : ctx, te : tele, dsub : surface_demo_subst) : ((subst, list(demo)), list(ranged_error)) = {
     switch(te, dsub) {
     | (EmptyTele, EmptySurfaceDemoSubst) => ((EmptySubst, []), [])
     | (ConsP(te', _, _), ConsSurfaceDemoD(dsub', d)) => 
-        let** (sub, ds) = split_demo_subst(c, te', dsub');
+        let** (sub, ds) = split_demo_subst(r, c, te', dsub');
         ((sub, ds @ [d]), [])
-    | (ConsT(te', _, args_te, _), ConsSurfaceDemoS(r, dsub', z, sargs, p)) =>
-        let** (sub, ds) = split_demo_subst(c, te', dsub');
+    | (ConsT(Implicit, te', _, args_te, _), dsub) => 
+        let** (sub, ds) = split_demo_subst(r, c, te', dsub);
+        ((ConsSubst(sub, Name("_"), subst_args_of_tele(args_te), Meta(Empty, None)), ds @ [Obvious(r)]), [])
+    | (ConsT(Explicit, te', _, args_te, _), ConsSurfaceDemoS(r, dsub', z, sargs, p)) =>
+        let** (sub, ds) = split_demo_subst(r, c, te', dsub');
         switch(rename_tele_with_subst_args(args_te, sargs)) {
         | Error(_) => failwith("split_demo_subst misalignment")
         | Ok((args_te', args)) => 
@@ -301,7 +306,7 @@ let rec split_demo_subst(c : ctx, te : tele, dsub : surface_demo_subst) : ((subs
 let rec names_of_demo_tele(dte : surface_demo_tele) : tele = switch(dte) {
 | EmptySurfaceDemoTele => EmptyTele
 | ConsSurfaceDemoP(dte', z, _, _) => ConsP(names_of_demo_tele(dte'), z, Nonsense)
-| ConsSurfaceDemoT(dte', z, args, _, _) => ConsT(names_of_demo_tele(dte'), z, names_of_demo_tele(args), Nonsense)
+| ConsSurfaceDemoT(p, dte', z, args, _, _) => ConsT(p, names_of_demo_tele(dte'), z, names_of_demo_tele(args), Nonsense)
 };
 
 let rec demo_tele_of_surface(c : ctx, dte : surface_demo_tele) : (demo_tele, list(ranged_error)) = switch(dte) {
@@ -310,12 +315,12 @@ let rec demo_tele_of_surface(c : ctx, dte : surface_demo_tele) : (demo_tele, lis
         let** p' = Elab.tm_of_surface(c, p);
         let** dte' = demo_tele_of_surface(c, dte);
         (ConsDemoP(dte', z, p', d), [])
-    | ConsSurfaceDemoT(dte, z, args, t, d) =>
+    | ConsSurfaceDemoT(p, dte, z, args, t, d) =>
         let** dte' = demo_tele_of_surface(c, dte);
         let** args' = demo_tele_of_surface(Cons(c, names_of_demo_tele(args)), args);
         let (args'', _) = split_demo_tele(c, args');
         let** t' = Elab.tm_of_surface(Cons(c, args''), t);
-        (ConsDemoT(dte', z, args', t', d), [])
+        (ConsDemoT(p, dte', z, args', t', d), [])
 };
 
 let contained_demo_tele_of_surface(c, dte) = demo_tele_of_surface(Cons(c, names_of_demo_tele(dte)), dte);
@@ -334,11 +339,11 @@ let rec infer_proven(c : ctx, d : demo) : result(tm, ranged_error) = {
     let idk = Error(err(CannotInferProven, range_of_demo(d)));
     switch(d) {
     | Primitive(r, p) => infer_proven_primitive(c, r, p)
-    | Use(_, d, dsub) => 
+    | Use(r, d, dsub) => 
         let* p = infer_proven(c, d);
         switch(p) {
         | Arrow(te, p) => 
-            let ((su, _), _) = split_demo_subst(c, te, dsub);
+            let ((su, _), _) = split_demo_subst(r, c, te, dsub);
             Ok(sub(su, p))
         | _ => idk
         }
@@ -792,7 +797,7 @@ and unify_tele(te1 : tele, te2 : tele) : unification_result = switch(te1, te2) {
             let t2' = solve_meta_tm_list(sol, t2);
             add_solution(sol, unify(t1', t2'))
         } 
-    | (ConsT(te1, _, te2, t1), ConsT(te3, _, te4, t2)) => 
+    | (ConsT(p1, te1, _, te2, t1), ConsT(p2, te3, _, te4, t2)) when p1 == p2 => 
         switch(unify_tele(te1, te3)) {
         | Failure => Failure
         | Success(sol1) =>
@@ -862,19 +867,30 @@ and use(s : t, r : range, d : demo, dsub: surface_demo_subst) : demo_result = {
     let-& used_statement = (s, infer_proven(c, d));
     switch(used_statement) {
     | Arrow(te, p) =>  
-        let-** (sub', ds) = split_demo_subst(c, te, dsub);
+        let-** (sub', ds) = split_demo_subst(r, c, te, dsub);
         let-& s = (s, arrange(arrow_elimination(s, te, p, sub'), r));
         check_demo(s, seqs([d,...ds]))
     | _ => skip_and_error(s, err(InapplicableUse, r))
     }
 }
 
+// and report_solution(r : report, sol) : report = {
+//     let f((m, t)) = {
+//         // if m has a surface underscore
+//         failwith("Todo")
+//     };
+//     let sol' = List.filter_map(f, sol);
+//     {...r, meta_solutions: r.meta_solutions @ sol'};
+// }
+
 and attempt_unification(st : check_state, r : range, t1, t2, cont : check_state => check_result) : check_result = {
     switch(unify(t1, t2)) {
     | Failure => skip_and_error_check(st, err(UnificationFailure, r))
     | Success(sol) =>
         let---& st = (st, arrange(solve_metas(st.s, sol), r));
-        cont(st)
+        let (st, report) = cont(st);
+        // let report' = report_solution(report, sol);
+        (st, report)
     }
 }
 
@@ -905,7 +921,7 @@ and check_arrow(st : check_state, r : range, te, ty_expected) : check_result = {
         let rec count_valid_tele(te : tele) = switch(te) {
             | EmptyTele => 0
             | ConsP(te1, _, _) => count_valid_tele(te1) + 1
-            | ConsT(te1, _, te2, _) => count_valid_tele(te1) + count_valid_tele(te2) + 1
+            | ConsT(_, te1, _, te2, _) => count_valid_tele(te1) + count_valid_tele(te2) + 1
         };
         let---& st = (st, arrange(arrow_formation(st.s), r));
         let subgoals = count_valid_tele(te) + 1;
@@ -1004,7 +1020,7 @@ and check_demo(s : t, d : demo) : demo_result =
         | Suffices(r, z, p, d1, d2) => suffices(s, r, z, p, d1, d2)
         | Use(r, d, subst) => use(s, r, d, subst)
         | Obvious(r) => obvious(s, r)
-        | Tactic(_) => 
+        | Tactic(_) =>
             let s' = Result.get_ok(skip(s));
             (s', mk_report([(j, (0, 1))], []))
         // | HypProp(r, x, d) =>
@@ -1180,6 +1196,7 @@ let check_demo_root(root : judgment, d : demo, complete_range : (int, int), tidy
     | Error(e) => 
         {
             open_goals: [],
+            meta_solutions: [],
             completes: [],
             errors: [{
                 message : e, 

@@ -21,9 +21,9 @@ const lock_size = 1;
 
 const init_text = 
 `assume 
-eq (A : type) (a : A) (b : A) : prop,
-refl ; (A : type, a : A) -> eq _ a a,
-subst ; (A : type, a : A, b : A) -> eq A a b -> (P (x : A) : prop) -> P a -> P b
+eq {A : type} (a : A) (b : A) : prop,
+refl ; {A : type} -> (a : A) -> eq a a,
+subst ; {A : type, a : A, b : A} -> eq a b -> (P (x : A) : prop) -> P a -> P b
 end
 ?
 `
