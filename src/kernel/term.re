@@ -617,6 +617,13 @@ let solve_meta_tele_list(sol : list((meta, tm)), te : tele) : tele = {
     List.fold_left(f, te, sol)
 }
 
+let solve_meta_subst_list(sol : list((meta, tm)), sub : subst) : subst = {
+    let f(sub, p) = {
+        solve_meta_subst(MetaMap.of_list([p]), sub)
+    };
+    List.fold_left(f, sub, sol)
+}
+
 let (let**) (f : ('a, list('b)), b : 'a => ('c, list('b))) : ('c, list('b)) = {
     let (a, l1) = f;
     let (c, l2) = b(a);
@@ -626,7 +633,7 @@ let (let**) (f : ('a, list('b)), b : 'a => ('c, list('b))) : ('c, list('b)) = {
 let rec arity_check_relation_args(te : tele, s : subst_args) : list(error) = switch(te, s) {
     | (EmptyTele, EmptySubstArgs) => [] 
     | (ConsP(te', _, _), s) => arity_check_relation_args(te', s)
-    | (ConsT(p, te', _, arg_te, _), ConsSubstArgs(s', _, arg_args)) =>
+    | (ConsT(_, te', _, arg_te, _), ConsSubstArgs(s', _, arg_args)) =>
         arity_check_relation_args(te', s') @ arity_check_relation_args(arg_te, arg_args)
     | (EmptyTele, _) => [TooManyParams]
     | (_, EmptySubstArgs) => [TooFewParams]
@@ -704,7 +711,7 @@ let rec arity_check(c : ctx, t : tm, mcs : MetaMap.t(ctx)) : list(error) = switc
 and arity_check_tele(c : ctx, te : tele, ms : MetaMap.t(ctx)) : list(error) = switch(te) {
     | EmptyTele => [] 
     | ConsP(te1, _, p) => arity_check_tele(c, te1, ms) @ arity_check(c, p, ms)
-    | ConsT(p, te1, _, te2, t) => arity_check_tele(c, te1, ms) @ arity_check_tele(Cons(c, te2), te2, ms) @ arity_check(Cons(c, te2), t, ms)
+    | ConsT(_, te1, _, te2, t) => arity_check_tele(c, te1, ms) @ arity_check_tele(Cons(c, te2), te2, ms) @ arity_check(Cons(c, te2), t, ms)
 }
 
 and arity_check_subst(c : ctx, s : subst, te : tele, ms : MetaMap.t(ctx)) : list(error) = switch(s, te) {

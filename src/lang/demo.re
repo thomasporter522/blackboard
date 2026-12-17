@@ -761,6 +761,8 @@ let solve_meta_with_stack(ms : meta_stack, m : meta, t : tm) : unification_resul
     }
 
 let rec unify(t1 : tm, t2 : tm) : unification_result = switch(t1, t2) {
+    | (Meta(_, None), _)
+    | (_, Meta(_, None)) => failwith("cannot unifiy unrealized terms")
     | (Meta(ms1, Some(m1)), Meta(ms2, Some(m2))) when ms1 == ms2 && meta_equiv(m1, m2) => Success([])
     | (Meta(ms, Some(m)), t)
     | (t, Meta(ms, Some(m))) => solve_meta_with_stack(ms, m, t)
@@ -843,19 +845,35 @@ let rec check_primitive(s, r, p) = switch(p) {
     | _ => failwith("todo: more check_primitive cases")
 }
 
+// returns a telescope made from the names of [te1] and the types from [te2]
+and rename_tele(te1 : tele, te2 : tele) : tele= switch(te1, te2) {
+    | (EmptyTele, EmptyTele) => EmptyTele
+    | (ConsP(te1', z, _), ConsP(te2', _, p)) => 
+        ConsP(rename_tele(te1', te2'), z, p)
+    | (ConsT(p1, te1', z, args_te1, _), ConsT(p2, te2', _, args_te2, t)) when p1 == p2 => 
+        ConsT(p1, rename_tele(te1', te2'), z, rename_tele(args_te1, args_te2), t)
+    | _ => failwith("rename_tele misalignment")
+}
+
 and given(s : t, r, dte : surface_demo_tele, d) : demo_result = {
     let (c, goal) = goal_tuple(s);
     let-** dte' = contained_demo_tele_of_surface(c, dte);
     switch(goal) {
     | Arrow(te, _) => {
         let (te', ds) = split_demo_tele(c, dte');
-        if(!equiv_tele(te, te')) { 
-            skip_and_error(s, err(
-                WrongGivens(c, te)
-                , r)) 
-        } else {
-            let-& s = (s, arrange(arrow_introduction(~te' = Some(te'), s), r));
-            check_demo(s, seqs(ds @ [d]))
+        let (s, te'') = realize_tele(s, Cons(c, te'), te');
+        switch(unify_tele(te, te'')) {
+            | Success(sol) => {
+                let-& s = (s, arrange(solve_metas(s, sol), r));
+                switch(goal_prop(s)) {
+                | Arrow(te, _) =>
+                    let te_intro = rename_tele(te'', te);
+                    let-& s = (s, arrange(arrow_introduction(~te' = Some(te_intro), s), r));
+                    check_demo(s, seqs(ds @ [d]))
+                | _ => failwith("impossible")
+                }
+            }
+            | Failure =>  skip_and_error(s, err(WrongGivens(c, te), r)) 
         }
     }
     | _ => skip_and_error(s, err(InapplicableGiven, r))
@@ -863,13 +881,24 @@ and given(s : t, r, dte : surface_demo_tele, d) : demo_result = {
 }
 
 and use(s : t, r : range, d : demo, dsub: surface_demo_subst) : demo_result = {
-    let (c, _) = goal_tuple(s);
+    let (c, goal) = goal_tuple(s);
     let-& used_statement = (s, infer_proven(c, d));
+    let (s, used_statement) = realize(s, c, used_statement);
     switch(used_statement) {
-    | Arrow(te, p) =>  
+    | Arrow(te, p) =>
         let-** (sub', ds) = split_demo_subst(r, c, te, dsub);
-        let-& s = (s, arrange(arrow_elimination(s, te, p, sub'), r));
-        check_demo(s, seqs([d,...ds]))
+        let (s, sub') = realize_subst(s, c, sub', te);
+        switch(unify(goal, sub(sub', p))) {
+            | Success(sol) => {
+                let-& s = (s, arrange(solve_metas(s, sol), r));
+                let te = solve_meta_tele_list(sol, te);
+                let p = solve_meta_tm_list(sol, p);
+                let sub' = solve_meta_subst_list(sol, sub');
+                let-& s = (s, arrange(arrow_elimination(s, te, p, sub'), r));
+                check_demo(s, seqs([d,...ds]))
+            }
+            | Failure =>  skip_and_error(s, err(UnificationFailure, r)) 
+        }
     | _ => skip_and_error(s, err(InapplicableUse, r))
     }
 }
@@ -1023,100 +1052,6 @@ and check_demo(s : t, d : demo) : demo_result =
         | Tactic(_) =>
             let s' = Result.get_ok(skip(s));
             (s', mk_report([(j, (0, 1))], []))
-        // | HypProp(r, x, d) =>
-        //     let c = goal_ctx(s);
-        //     let-& n = (s, arrange(index_of_name(c, x), r));
-        //     check_demo(s, ElabHypProp(r, n, d))
-        // | ElabHypProp(r, n, d) => 
-        //     let-& s = (s, arrange(hyp_prop(s, n), r));
-        //     check_demo(s, d)
-        // | HypTyp(r, x, d) =>
-        //     let c = goal_ctx(s);
-        //     let-& n = (s, arrange(index_of_name(c, x), r));
-        //     check_demo(s, ElabHypTyp(r, n, d))
-        // | ElabHypTyp(r, n, d) =>
-        //     switch(goal_type(s)) {
-        //     | In(Var(n'), _) when n' == n => 
-        //         let-& s = (s, arrange(hyp_typ(s), r));
-        //         check_demo(s, d)
-        //     | In(Var(_), _) => skip_and_error(s, err("typ-of failure: wrong variable", r))
-        //     | _ => skip_and_error(s, err("typ-of failure: not a variable membership", r))
-        //     }
-        // | InForm(r, ty, d1, d2) =>
-        //     let-& s = (s, arrange(in_formation(s, ty), r));
-        //     let-* s = check_demo(s, d1);
-        //     check_demo(s, d2)
-        // | Claim(r, x, ty, d1, d2) => {
-        //     let c = goal_ctx(s);
-        //     let-** ty_elab = tm_of_surface(c, ty);
-        //     let-& s = (s, arrange(cut(s, x, ty_elab), r)); 
-        //     let-* s = check_demo(s, d1);
-        //     check_demo(s, d2)
-        // }
-        // | Suffices(r, x, ty, d1, d2) => {
-        //     let c = goal_ctx(s);
-        //     let-** ty_elab = tm_of_surface(c, ty);
-        //     let-& s = (s, arrange(cut(s, x, ty_elab), r)); 
-        //     let-& s = (s, arrange(swap(s), r)); 
-        //     let-* s = check_demo(s, d1);
-        //     check_demo(s, d2)
-        // }
-        // | PropForm(r) => pure(s, prop_formation(s), r)
-        // | TypForm(r) => pure(s, typ_formation(s), r)
-        // | PropArrowForm(r, x, d1, d2) => 
-        //     let-& s = (s, arrange(prop_arrow_formation(s, x), r));
-        //     let-* s = check_demo(s, d1);
-        //     check_demo(s, d2)
-        // | TypArrowForm(r, x, d1, d2) => 
-        //     let-& s = (s, arrange(typ_arrow_formation(s, x), r));
-        //     let-* s = check_demo(s, d1);
-        //     check_demo(s, d2)
-        // | ApTyp(r, x, ty1, ty2, d1, d2) => {
-        //     let c = goal_ctx(s);
-        //     let-** ty1_elab = tm_of_surface(c, ty1);
-        //     let-** ty2_elab = tm_of_surface(Cons(c, x, ty1_elab), ty2);
-        //     check_demo(s, ElabApTyp(r, x, ty1_elab, ty2_elab, d1, d2))
-        // }
-        // | ElabApTyp(r, x, ty1, ty2, d1, d2) => {
-        //     let-& s = (s, arrange(ap(s, x, ty1, ty2), r));
-        //     let-* s = check_demo(s, d1);
-        //     check_demo(s, d2)
-        // }
-        // | At(r, d1, a, d2) => {
-        //     let c = goal_ctx(s);
-        //     let-** a_elab = tm_of_surface(c, a);
-        //     check_demo(s, ElabAt(r, d1, a_elab, d2))
-        // }
-        // | ElabAt(r, d1, a, d2) => {
-        //     let c = goal_ctx(s);
-        //     let-& d1_ty = (s, infer_proven_ty(c, d1));
-        //     let-& s = (s, arrange(at_ty(s, d1_ty, a), r));
-        //     let-* s = check_demo(s, d1);
-        //     check_demo(s, d2)
-        // }
-        // | Given(r, x, ty, d1, d2) => {
-        //     let c = goal_ctx(s);
-        //     let-** ty_elab = tm_of_surface(c, ty);
-        //     check_demo(s, ElabGiven(r, x, ty_elab, d1, d2));
-        // }
-        // | ElabGiven(r, x, ty_elab, d1, d2) => {
-        //     let-& s = (s, arrange(given_type(s, x, ty_elab), r));
-        //     let-* s = check_demo(s, d1);
-        //     check_demo(s, d2)
-        // }
-        // | Use(r, d1, d2) => {
-        //     let c = goal_ctx(s);
-        //     let-& d1_ty = (s, infer_proven_ty(c, d1));
-        //     switch(d1_ty) {
-        //     | Arrow(_, _, ty_1, _)  => {
-        //         let-& s = (s, arrange(implies_elimination(s, ty_1), r));
-        //         let-* s = check_demo(s, d1);
-        //         check_demo(s, d2)
-        //     }
-        //     | _ => skip_and_error(s, err("not an arrow", r)) 
-        //     }
-        // }
-        // | Obvious(r) => pure(s, obvious(s), r);
         // | Tactic(r, Check, ds) => {
         //     if(ds != []) {
         //         skip_and_error(s, err("side conditions not supported yet", r))

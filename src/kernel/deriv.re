@@ -18,6 +18,9 @@ module PartialDerivation : {
     let rotate : (t, int) => result(t, error);
 
     let fresh_meta : (t, ctx) => (t, meta)
+    let realize : (t, ctx, tm) => (t, tm)
+    let realize_tele : (t, ctx, tele) => (t, tele)
+    let realize_subst : (t, ctx, subst, tele) => (t, subst)
     let solve_meta : (t, meta, tm) => result(t, error)
     let solve_metas : (t, list((meta, tm))) => result(t, error)
 
@@ -133,6 +136,19 @@ module PartialDerivation : {
             unsolved_metas: {contexts: MetaMap.add(m, c, s.unsolved_metas.contexts), count: s.unsolved_metas.count+1},
         };
         (s', m)
+    }
+
+    let realize(s : t, c : ctx, t : tm) : (t, tm) = {
+        let (t', unsolved_metas) = realize_metas_tm(c, t, s.unsolved_metas);
+        ({...s, unsolved_metas}, t')
+    }
+    let realize_tele(s : t, c : ctx, te : tele) : (t, tele) = {
+        let (te', unsolved_metas) = realize_metas_tele(c, te, s.unsolved_metas);
+        ({...s, unsolved_metas}, te')
+    }
+    let realize_subst(s : t, c : ctx, sub : subst, te : tele) : (t, subst) = {
+        let (sub', unsolved_metas) = realize_metas_subst(c, sub, te, s.unsolved_metas);
+        ({...s, unsolved_metas}, sub')
     }
 
     let solve_meta (s : t, m : meta, t : tm) : result(t, error) = {
@@ -279,7 +295,7 @@ module PartialDerivation : {
     }
 
     let arrow_elimination (s : t, te : tele, p : tm, su : subst) : result(t, error) = metas_refine(s, j => {
-        let J(c, ty) = j;
+        let J(c, goal) = j;
         let arity_errors = arity_check(c, Arrow(te, p), s.unsolved_metas.contexts);
         if(arity_errors != []) {
             Error(InvalidTerm(arity_errors))
@@ -292,8 +308,8 @@ module PartialDerivation : {
                 let (p, ms2) = realize_metas_tm(Cons(c, te), p, ms1);
                 let (su, ms') = realize_metas_subst(c, su, te, ms2);
                 let subp = sub(su, p);
-                if(equiv(ty, subp)) { Ok(([J(c, Arrow(te, p))] @ subst_tele(c, su, sub_tele(su, te)), ms')) } 
-                else { Error(InconsistentArrowElimination(c, ty, subp)) } 
+                if(equiv(goal, subp)) { Ok(([J(c, Arrow(te, p))] @ subst_tele(c, su, sub_tele(su, te)), ms')) } 
+                else { Error(InconsistentArrowElimination(c, goal, subp)) } 
             }
         }
     })
