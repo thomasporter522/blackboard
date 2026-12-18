@@ -120,11 +120,8 @@ type check_state = {s : t, subgoals : int, despair : int}
 
 type check_result = (check_state, report)
 
-// let simplify(x : demo_result) : result(t, error) =
-//     if (snd(x).errors == []) { Ok(fst(x)) } else { Error("Errors:\n" ++ String.concat("\n", snd(x).errors ) )}
-
-let (let-?) = (x: demo_result, f: list(ranged_error) => demo_result): demo_result =>
-  if(snd(x).errors == []) { x } else { f(snd(x).errors) }
+// let (let-?) = (x: demo_result, f: list(ranged_error) => demo_result): demo_result =>
+//   if(snd(x).errors == []) { x } else { f(snd(x).errors) }
 
 let (let-+) = (x: demo_result, f: t => demo_result): demo_result =>
   if(snd(x).errors == []) { f(fst(x)) } else { x }
@@ -147,11 +144,6 @@ let skip_and_errors_check(st : check_state, es) : check_result {
 }
 
 let skip_and_error_check(s : check_state, e : ranged_error) = skip_and_errors_check(s, [e])
-
-// let pure_check_result((s, stack) : check_state, x : result(t, error), r : (int, int)) : check_result = switch(x) {
-//     | Ok(s') => ((s', stack), pure_report)
-//     | Error(e) => skip_and_error_check((s, stack), err(e, r))
-// }
 
 let (let--&) = ((st, re) : (check_state, result('a, ranged_error)), f : 'a => check_result) : check_result => {
     switch(re) {
@@ -176,85 +168,6 @@ let (let-**) = ((x, es) : ('a, list(ranged_error)), f: 'a => demo_result): demo_
   let (t, r) = f(x);
   (t, {...r, errors : r.errors @ es})
 }
-
-// let rec find_assumption(c : ctx, ty : tm, n : int) : result (int, error) = {
-//     switch(lookup_index_prop(c, n)) {
-//     | Ok(ty') when equiv(ty, ty') => Ok(n)
-//     | Ok(_) => find_assumption(c, ty, n+1)
-//     | _ => Error("can't find assumption")
-//     }
-// }
-
-
-// // inverse of wknvar(n, _)
-// let invert_wknvar(n : int, m : int) : result(int, error) = {
-//     if (n == m) { Error("unstrengthenable var") } else 
-//     if (n > m) { Ok(m) } else { Ok(m-1) }
-// }
-
-// // inverse of wkn(n, _)
-// let rec invert_wkn(n : int, a : tm) : result(tm, error) = switch(a) {
-//     | Prop => Ok(Prop)
-//     | Typ => Ok(Typ)
-//     | In(a, ty) => {
-//         let* a' = invert_wkn(n, a);
-//         let* ty' = invert_wkn(n, ty);
-//         Ok(In(a', ty'))
-//     }
-//     | Arrow(st, y, ty1, ty2) => {
-//         let* ty1' = invert_wkn(n, ty1);
-//         let* ty2' = invert_wkn(n+1, ty2);
-//         Ok(Arrow(st, y, ty1', ty2'))
-//     }
-//     | Lam(y, ty, a) => {
-//         let* ty' = invert_wkn(n, ty);
-//         let* a' = invert_wkn(n+1, a);
-//         Ok(Lam(y, ty', a'))
-//     }
-//     | Var(y) => {
-//         let* y' = invert_wknvar(n, y);
-//         Ok(Var(y'))
-//     }
-//     | Ap(a1, a2) => {
-//         let* a1' = invert_wkn(n, a1);
-//         let* a2' = invert_wkn(n, a2);
-//         Ok(Ap(a1', a2'))
-//     } 
-//     | Unguard(a) => {
-//         let* a' = invert_wkn(n, a);
-//         Ok(Unguard(a'))
-//     } 
-//     | FreeVar(x) => Ok(FreeVar(x))
-//     | Nonsense => Ok(Nonsense)
-// }
-
-// // inverse of wk(_)
-// let invert_wk(a : tm) : result(tm, error) = invert_wkn(0, a)
-
-
-// let codomain(t : tm) : result(tm, error) = switch(t) {
-//     | Arrow(_, _, _, t') => invert_wk(t');
-//     | _ => Error("not an arrow")
-// }
-
-// let rec infer_arrow_typ_of_ap(c, hd_ty: tm, tds: list((surface_tm, demo))) : result((strength, name, tm, tm), error) = {
-//     switch(tds) {
-//     | [] => switch(hd_ty) {
-//         | Arrow(st, x, a, b) => Ok((st, x, a, b))
-//         | _ => Error("head is not of arrow type")
-//         }
-//     | [(a, _), ...other_tds] => {
-//         Result.bind(infer_arrow_typ_of_ap(c, hd_ty, other_tds), f => {
-//             let (_, _, _, ty_b) = f;
-//             let (elab_a, _) = tm_of_surface(c, a);
-//             switch(subst(elab_a, ty_b)) {
-//             | Arrow(st, x, a, b) => Ok((st, x, a, b))
-//             | _ => Error("constituent is not of arrow type")
-//             }
-//         })
-//     }
-//     }
-// }
 
 let rec range_of_demo(d : _) : range = switch(d) {
     | Hole(r)
@@ -377,25 +290,6 @@ let rec infer_proven(c : ctx, d : demo) : result(tm, ranged_error) = {
             Ok(sub(su, p))
         | _ => idk
         }
-    // | HypProp(r, x, d) => Result.bind(arrange(index_of_name(c, x), r), n => infer_proven_ty(c, ElabHypProp(r, n, d)))
-    // | ElabHypProp(r, n, _) => arrange(lookup_index(c, n), r)
-    // | At(r, d1, a, d2) => {
-    //     let (elab_a, _) = tm_of_surface(c, a);
-    //     infer_proven_ty(c, ElabAt(r, d1, elab_a, d2))
-    // }
-    // | ElabAt(r, d, a, _) => {
-    //     Result.bind(infer_proven_ty(c, d), inferred_ty => switch(inferred_ty) {
-    //     | Arrow(_, _, _, ty_b) => Ok(subst(a, ty_b))
-    //     | _ => Error(err("ap of non-arrow", r))
-    //     })
-    // }
-    // | Use(r, d1, _) => {
-    //     let* d1_proves = infer_proven_ty(c, d1);
-    //     switch(d1_proves) {
-    //     | Arrow(_, _, _, ty_b) => arrange(invert_wk(ty_b), r)
-    //     | _ => Error(err("use of non-arrow or non-simple arrow", r))
-    //     }
-    // }
     | _ => idk
     }
 }
@@ -415,357 +309,6 @@ let rec infer_typ(c : ctx, a : tm) : result(tm, error) = switch(a) {
     | Blank => Error(CannotInferTypeMeta)
     | Nonsense => Error(CannotInferTypeNonsense)
 }
-
-// // if the focus of [s] is c, x : A |- T, refines to goal c |- T' where wk(T') = T
-// let weaken_goal(s : t) : result(t, error) = {
-//     let (_, ty, _) = goal_tuple(s);
-//     let* ty_inv_wk = invert_wk(ty);
-//     weaken(s, ty_inv_wk)
-// }
-
-
-// let mp_ty(s : t, ty1 : tm) : result(t, error) = 
-//     switch(headnormalize(ty1)) {
-//     | Arrow(_, _, ty_1, _) => implies_elimination(s, ty_1)
-//     | _ => Error("Cannot 'at' non-arrow type")
-//     }
-
-// let at_ty(s : t, ty1 : tm, a : tm) : result(t, error) = 
-//     switch(headnormalize(ty1)) {
-//     | Arrow(_, x, ty_1, ty_2) => forall_elimination(s, x, ty_1, ty_2, a)
-//     | _ => Error("Cannot 'at' non-arrow type")
-//     }
-
-// // let rec multi_at_ty(s : t, ty : tm, a_list : list(tm)) : result(t, error) = 
-// //     switch(a_list) {
-// //     | [] => Ok(s)
-// //     | [a, ... a_list'] =>
-// //         let* ty' = switch(ty) {
-// //         |  Arrow(_, _, _, ty_2) => Ok(subst(a, ty_2))
-// //         | _ => Error("too many ats")
-// //         };
-// //         let* s = multi_at_ty(s, ty', a_list');
-// //         at_ty(s, ty, a)
-// //     }
-
-// type unfurl_step = 
-//     | Forall(tm, t => result(t, error))
-//     | Implies
-
-// let rec unfurl_assumption(s : t, ty : tm, steps : list(unfurl_step)) : result(t, error) = switch(steps) {
-//     | [] => Ok(s)
-//     | [Forall(a, checker), ... steps'] => 
-//         let* (x, ty_1, ty_2) = switch(ty) {
-//         |  Arrow(_, x, ty_1, ty_2) => Ok((x, ty_1, ty_2))
-//         | _ => Error("can't unfurl_assumption")
-//         };
-//         let* s = unfurl_assumption(s, subst(a, ty_2), steps');
-//         let* s = forall_elimination(s, x, ty_1, ty_2, a);
-//         let* s = swap(s);
-//         let* s = checker(s);
-//         Ok(s)
-//     | [Implies, ... steps'] => 
-//         let* (_, ty_1, ty_2) = switch(ty) {
-//         |  Arrow(_, x, ty_1, ty_2) => Ok((x, ty_1, ty_2))
-//         | _ => Error("can't unfurl_assumption")
-//         };
-//         let* s = unfurl_assumption(s, wk(ty_2), steps');
-//         let* s = implies_elimination(s, ty_1);
-//         Ok(s)
-// }
-
-// // tries to discharge goals of the form `t : T`
-// let rec check(s : t) : result(t, error) = {
-//     let (c, ty_goal, m) = goal_tuple(s);
-//     let* s = switch(m, ty_goal) {
-//         | (Blue, In(_, Prop)) => power_prop(s)
-//         | (Blue, In(_, Typ)) => power_typ(s)
-//         | _ => Ok(s)
-//     }
-//     switch(ty_goal) {
-//         | In(Prop, _) => prop_formation(s)
-//         | In(Typ, _) => typ_formation(s)
-//         | In(Arrow(_, x, t1, _), _) => {
-//             let* s = 
-//                 switch(infer_typ(c, t1)) {
-//                 | Ok(Prop) => prop_arrow_formation(s, x);
-//                 | Ok(Typ) => typ_arrow_formation(s, x);
-//                 | Ok(_) => Error("arrow domain is not a prop or type")
-//                 | Error(e) => Error(e)
-//                 };
-//             let* s = check(s);
-//             let* s = check(s);
-//             Ok(s)
-//         }
-//         | In(Var(_), _) => 
-//             let* s = hyp_typ(s);
-//             check(s)
-//         | In(Ap(a1, a2), ty_expected) => {
-//             switch(infer_typ(c, a1)) {
-//             | Ok(Arrow(_, x, ty1, ty2)) => {
-//                 switch(ap(s, x, ty1, ty2)) {
-//                 | Ok(s) => 
-//                     let* s = check(s);
-//                     let* s = check(s);
-//                     Ok(s)
-//                 | Error(_) => 
-//                     let ty_found = subst(a2, ty2);
-//                     Error("Failure checking: " ++ string_of_term(c, In(Ap(a1, a2), ty_expected)) ++ ". \n" ++ string_of_term(c, ty_found) ++ " \n≠ " ++ string_of_term(c, ty_expected));
-//                 }
-//             }
-//             | _ => Error("applying a non-arrow")
-//             }
-//         }
-//         | In(Lam(_), _) => 
-//             let* s = pi_introduction(s);
-//             let* s = power_typ(s);
-//             let* s = check(s);
-//             let* s = check(s);
-//             Ok(s)
-//         | In(In(t, _), _) =>
-//             let* ty = infer_typ(c, t);
-//             let* s = in_formation(s, ty);
-//             let* s = check(s);
-//             let* s = check(s);
-//             Ok(s)
-//         | In(Unguard(a), _) => 
-//             switch(infer_typ(c, a)) {
-//             | Ok(Arrow(_, x, ty1, _)) => 
-//                 let* s = guard_elimination(s, x, ty1);
-//                 let* s = obvious(s);
-//                 let* s = check(s);
-//                 Ok(s)
-//             | _ => Error("unguarding a non-arrow")
-//             }
-//         | In(Nonsense, _) => skip(s)
-//         | In(FreeVar(_), _) => skip(s)
-//         // | In(_, _) => failwith("MISSING TYPE CHECK CASE")
-//         | _ => Error("not a type obligation: " ++ string_of_term(c, ty_goal))
-//     }
-// }
-
-// and obvious(s : t) : result(t, error) = {
-//     let! _ = assumed(s);
-//     let! _e = check(s);
-//     Error(_e)
-//     // Error("not obvious: " ++ string_of_term(goal_ctx(s), goal_type(s)) ++ "\n" ++ string_of_ctx(goal_ctx(s)));
-// }
-
-// and assumed(s : t) : result (t, error) = {
-//     let (c, ty_goal, _) = tuple_of_judgment(Result.get_ok(focused(s)));
-//     let* x = find_assumption(c, ty_goal, 0);
-//     let* s = hyp_prop(s, x);
-//     obvious(s);
-// }
-
-// let given(s : t, x) : result(t, error) = {
-//     let (c, ty_goal, _) = goal_tuple(s);
-//     switch(headnormalize(ty_goal)) {
-//     | Arrow(_, _, ty1, _) => 
-//         switch(infer_typ(c, ty1)) {
-//         | Ok(Prop) => implies_introduction(s, x)
-//         | _ => forall_introduction(s, x)
-//         }
-//     | _ => Error("not an arrow")
-//     }
-// }
-
-// let rec givenall(s : t) : result(t, error) = 
-//     switch(headnormalize(goal_type(s))) {
-//     | Arrow(_, x, _, _) when x != "_" => {
-//         let* s = given(s, x);
-//         let* s = obvious(s);
-//         givenall(s)
-//     }
-//     | _ => Ok(s)
-// }
-
-// let given_type(s : t, x, ty_elab) : result(t, error) = {
-//     switch(headnormalize(goal_type(s))) {
-//     | Arrow(_, _, ty1, _) when !equiv(ty_elab, ty1) => 
-//         Error("Wrong given type (should be " ++ x ++ " : " ++ string_of_term(goal_ctx(s), normalize(ty1)) ++ ")")
-//     | _ => given(s, x)
-//     }
-// }
-
-// // // if the goal is (M : prop) -> (A -> M) -> M, refines to goal A.
-// // let direct(s : t) : result(t, error) = {
-// //     let* s = forall_introduction(s, "M");
-// //     let* s = obvious(s);
-// //     let* s = implies_introduction(s, "h");
-// //     let* s = obvious(s);
-// //     let c = goal_ctx(s);
-// //     let* target = switch(lookup_index(c, 0)) {
-// //         | Ok(Arrow(_, _, ty_a, _)) => Ok(ty_a) 
-// //         | _ => Error("cannot prove directly")
-// //     };
-// //     let* s = implies_elimination(s, target);
-// //     let* s = assumed(s);
-// //     let* s = weaken_goal(s);
-// //     let* s = weaken_goal(s);
-// //     Ok(s)
-// // }
-
-// let empty_direct(s : t) : result(t, error) = {
-//     switch(goal_type(s)) {
-//     | Arrow(_, _, Prop, Arrow(_, _, Var(0), Var(1))) => {
-//         let* s = forall_introduction(s, "M");
-//         let* s = prop_formation(s);
-//         let* s = implies_introduction(s, "h");
-//         let* s = hyp_typ(s);
-//         let* s = prop_formation(s);
-//         let* s = hyp_prop(s, 0);
-//         let* s = hyp_typ(s);
-//         let* s = prop_formation(s);
-//         Ok(s)
-//     }
-//     | _ => Error("wrong shape for empty_direct")
-//     }
-// }
-
-// // if the goal is (M : prop) -> ((x : P) -> SIG -> M) -> M, refines to goals P and (M : prop) -> (subst(Var(0), SIG) -> M) -> M.
-// let better_direct(s : t) : result(t, error) = {
-//     // print_endline("CTX: " ++ string_of_goal_ctx(s));
-//     // print_endline("GOALS: " ++ string_of_goal_types(s));
-//     let* (tyP, rest) = switch(goal_type(s)) {
-//         | Arrow(Weak, _, Prop, Arrow(Weak, _, Arrow(Weak, _, tyP, rest), Var(1))) => Ok((tyP, rest))
-//         | _ => Error("wrong goal shape for witness: " ++ string_of_term(goal_ctx(s), goal_type(s)))
-//     };
-//     let newgoal = Arrow(Weak, "M", Prop, Arrow(Weak, "h", subst(Var(0), rest), Var(1)));
-//     // print_endline("NEGOAL: " ++ string_of_term(goal_ctx(s), newgoal));
-//     let* s = cut(s, "premise2", newgoal);
-//     let* s = swap(s);
-//     // let* strP = invert_wk(tyP);
-//     // print_endline("strP: " ++ string_of_term(goal_ctx(s), tyP));
-//     let* s = cut(s, "premise1", tyP);
-//     let* s = weaken_goal(s);
-//     let* s = swap(s);
-//     // we now prove the goal using the premises
-//     let* s = forall_introduction(s, "M");
-//     let* s = obvious(s);
-//     let* s = implies_introduction(s, "portal");
-//     let* s = obvious(s);
-//     let premise2 = 3;
-//     let* premise2_ty = lookup_index(goal_ctx(s), premise2);
-//     // print_endline("CHJECKEOPIOTN: " ++ string_of_term(goal_ctx(s), premise2_ty));
-//     let checker(s : t) = {
-//         let* s = hyp_typ(s);
-//         prop_formation(s)
-//     };
-//     let* s = unfurl_assumption(s, premise2_ty, [Forall(Var(1), checker), Implies]);
-//     let* s = hyp_prop(s, premise2);
-//     let* s = check(s);
-//     let portal = 0;
-//     let* portal_ty = lookup_index(goal_ctx(s), portal);
-//     let* s = mp_ty(s, portal_ty);
-//     let* s = hyp_prop(s, portal);
-//     let* s = check(s);
-//     let premise1 = 2;
-//     let* s = hyp_prop(s, premise1);
-//     let* s = check(s);
-//     // print_endline("CTX: " ++ string_of_goal_ctx(s));
-//     // print_endline("GOALS: " ++ string_of_goal_types(s));
-//     // let* s = check(s);
-//     // print_endline("GOAL2: " ++ string_of_goal_type(s2));
-//     // let* s3 = skip(s2);
-//     // print_endline("GOAL3: " ++ string_of_goal_type(s3));
-//     // let* s = check(s);
-//     // let* s = check(s);
-//     Ok(s)
-// }
-
-
-// // if the goal is (M : prop) -> ((x : A) -> SIG -> M) -> M, refines to goals a : A and (M : prop) -> (SIG[a/x] -> M) -> M.
-// let witness(s : t, a : tm) : result(t, error) = {
-//     let* (tyA, rest) = switch(headnormalize(goal_type(s))) {
-//         | Arrow(Weak, _, Prop, Arrow(Weak, _, Arrow(Weak, _, tyA, rest), Var(1))) => Ok((tyA, rest))
-//         | _ => Error("wrong goal shape for witness: " ++ string_of_term(goal_ctx(s), goal_type(s)))
-//     };
-//     let newgoal = Arrow(Weak, "M", Prop, Arrow(Weak, "h", subst(wk(a), rest), Var(1)));
-//     let* s = cut(s, "premise2", newgoal);
-//     let* s = swap(s);
-//     let a = wk(a);
-//     let* s = cut(s, "premise1", In(a, tyA));
-//     let* s = weaken_goal(s);
-//     let* s = swap(s);
-//     let a = wk(a);
-//     // we now prove the goal using the premises
-//     let* s = forall_introduction(s, "M");
-//     let* s = obvious(s);
-//     let a = wk(a);
-//     let* s = implies_introduction(s, "portal");
-//     let* s = obvious(s);
-//     let a = wk(a);
-//     let premise2 = 3;
-//     let* premise2_ty = lookup_index(goal_ctx(s), premise2);
-//     let checker(s : t) = {
-//         let* s = hyp_typ(s);
-//         prop_formation(s)
-//     };
-//     let* s = unfurl_assumption(s, premise2_ty, [Forall(Var(1), checker), Implies]);
-//     let* s = hyp_prop(s, premise2);
-//     let* s = check(s);
-//     let portal = 0;
-//     let* portal_ty = lookup_index(goal_ctx(s), portal);
-//     let* s = at_ty(s, portal_ty, a);
-//     let* s = hyp_prop(s, portal);
-//     let* s = check(s);
-//     let premise1 = 2;
-//     let* s = hyp_prop(s, premise1);
-//     let* s = check(s);
-//     Ok(s)
-// }
-
-// let rec find_refl(c : ctx, eq : int, current : int) : result(int, error) = {
-//     try { 
-//         switch(lookup_index(c, current)) {
-//         | Ok(Arrow(_, _, Typ, Arrow(_, _, Var(0), 
-//             Ap(Ap(Ap(Var(eq'), Var(1)), Var(0)), Var(0)))))
-//             when eq == eq'-2  => Ok(current)
-//         | _ when current > 0 => find_refl(c, eq, current-1)
-//         | _ => failwith("out of range")
-//         } 
-//     } { | _ => Error("couldn't find refl") }
-// }
-
-// let cooler_definition(s : t) : result(t, error) = {
-//     let rec dissect_eq_ty(eq_ty : tm) : result((list((name, tm)), (int, tm)), error) = switch(eq_ty) {
-//         | Ap(Ap(Ap(Var(eq), _), _), body) => Ok(([], (eq, body)))
-//         | Arrow(_, x, ty1, eq_ty') => {
-//             let* (args, (eq, body)) = dissect_eq_ty(eq_ty');
-//             Ok(([(x, ty1), ... args], (eq-1, body)))
-//         }
-//         | _ => Error("wrong eq_ty")
-//     };
-//     let rec build_witness(args : list((name, tm)), body : tm) = switch(args) {
-//         | [] => body 
-//         | [(x, ty), ...args'] => Lam(x, ty, build_witness(args', body))
-//     }
-//     switch(goal_type(s)) {
-//     | Arrow(_, _, Prop, Arrow(_, _, Arrow(Weak, _, _, Arrow(Weak, _, eq_ty, Var(2))), Var(1))) => {
-//         let* (args, (eq, body)) = dissect_eq_ty(eq_ty);
-//         let* body = invert_wkn(List.length(args), body);
-//         let* body = invert_wkn(List.length(args), body);
-//         let* refl = find_refl(goal_ctx(s), eq-2, eq-2);
-//         let xwitness = build_witness(args, body);
-//         let* s = witness(s, xwitness);
-//         let* s = obvious(s);
-//         let* s = better_direct(s);
-//         let* s = givenall(s);
-//         let refl = refl + List.length(args);
-//         let* refl_ty = lookup_index(goal_ctx(s), refl);
-//         let* (ty, body) = switch(goal_type(s)) {
-//             | Ap(Ap(Ap(_, ty), _), body) => Ok((ty, body))
-//             | _ => Error("error in definition")
-//         };
-//         let* s = unfurl_assumption(s, refl_ty, [Forall(ty, obvious), Forall(body, obvious)]);
-//         let* s = hyp_prop(s, refl);
-//         let* s = check(s);
-//         empty_direct(s)
-//     }
-//     | _ => Error("wrong shape for definition")
-//     }
-// }
 
 type unification_result = 
     | Success(list((meta, tm)))
@@ -958,6 +501,7 @@ let rec check_primitive(s, r, p) = switch(p) {
     | _ => failwith("todo: more check_primitive cases")
 }
 
+
 // returns a telescope made from the names of [te1] and the types from [te2]
 and rename_tele(te1 : tele, te2 : tele) : tele= switch(te1, te2) {
     | (EmptyTele, EmptyTele) => EmptyTele
@@ -1040,14 +584,22 @@ and use_implicit(s : t, r : range, d : demo) : demo_result = {
     }
 }
 
-// and report_solution(r : report, sol) : report = {
-//     let f((m, t)) = {
-//         // if m has a surface underscore
-//         failwith("Todo")
-//     };
-//     let sol' = List.filter_map(f, sol);
-//     {...r, meta_solutions: r.meta_solutions @ sol'};
-// }
+and claim(s, r, z, p, d1, d2) : demo_result = {
+    let c = goal_ctx(s);
+    let-** ty_elab = tm_of_surface(c, p);
+    let-& s = (s, arrange(cut(s, z, ty_elab), r)); 
+    let-* s = check_demo(s, d1);
+    check_demo(s, d2)
+}
+
+and suffices(s, r, z, p, d1, d2) : demo_result = {
+    let c = goal_ctx(s);
+    let-** ty_elab = tm_of_surface(c, p);
+    let-& s = (s, arrange(cut(s, z, ty_elab), r)); 
+    let-& s = (s, arrange(rotate(s, 1), r)); 
+    let-* s = check_demo(s, d1);
+    check_demo(s, d2)
+}
 
 and attempt_unification(st : check_state, r : range, t1, t2, cont : check_state => check_result) : check_result = {
     switch(unify(t1, t2)) {
@@ -1135,23 +687,6 @@ and check_inner(st : check_state, r : range) : check_result = {
     }
 }
 
-and claim(s, r, z, p, d1, d2) : demo_result = {
-    let c = goal_ctx(s);
-    let-** ty_elab = tm_of_surface(c, p);
-    let-& s = (s, arrange(cut(s, z, ty_elab), r)); 
-    let-* s = check_demo(s, d1);
-    check_demo(s, d2)
-}
-
-and suffices(s, r, z, p, d1, d2) : demo_result = {
-    let c = goal_ctx(s);
-    let-** ty_elab = tm_of_surface(c, p);
-    let-& s = (s, arrange(cut(s, z, ty_elab), r)); 
-    let-& s = (s, arrange(rotate(s, 1), r)); 
-    let-* s = check_demo(s, d1);
-    check_demo(s, d2)
-}
-
 and check(s : t, r : range) : demo_result = {
     let (st, re) = check_inner({s, subgoals : 1, despair : 0}, r);
     (st.s, re)
@@ -1190,79 +725,9 @@ and check_demo(s : t, d : demo) : demo_result =
         | Tactic(_) =>
             let s' = Result.get_ok(skip(s));
             (s', mk_report([(j, (0, 1))], []))
-        // | Tactic(r, Check, ds) => {
-        //     if(ds != []) {
-        //         skip_and_error(s, err("side conditions not supported yet", r))
-        //     } else {
-        //         pure(s, check(s), r);
-        //     }
-        // }
-        // | Tactic(r, Schema(Definition), ds) => {
-        //     if (ds != []) {
-        //         skip_and_error(s, err("side conditions not supported yet", r))
-        //     } else {
-        //         pure(s, cooler_definition(s), r);
-        //     }
-        // }
-        // | Tactic(r, Direct, ds) => switch(ds) {
-        //     | [d1] => 
-        //         let-& s = (s, arrange(better_direct(s), r));
-        //         let-* s = check_demo(s, d1);
-        //         pure(s, empty_direct(s), r)
-        //     | [d1, d2] =>
-        //         let-& s = (s, arrange(better_direct(s), r));
-        //         let-* s = check_demo(s, d1);
-        //         check_demo(s, d2)
-        //     | _ => skip_and_error(s, err("wrong number of args to direct", r))
-        // }
-        // | Tactic(r, Witness(a), ds) => switch(ds) {
-        //     | [d1, d2] =>
-        //         let c = goal_ctx(s);
-        //         let-** a_elab = tm_of_surface(c, a);
-        //         let-& s = (s, arrange(witness(s, a_elab), r));
-        //         let-* s = check_demo(s, d1);
-        //         check_demo(s, d2)
-        //     | _ => skip_and_error(s, err("wrong number of args to witness", r))
-        // }
-        // | Tactic(r, GivenAll, ds) => switch(ds) {
-        //     | [d] => 
-        //         let-& s = (s, arrange(givenall(s), r));
-        //         check_demo(s, d)
-        //         // switch(headnormalize(goal_type(s))) {
-        //         // | Arrow(_, x, _, _) when x != "_" => {
-        //         //     let-& s = (s, given(s, x));
-        //         //     let-* s = check_demo(s, Obvious);
-        //         //     check_demo(s,  Tactic(GivenAll, [d]));
-        //         // }
-        //         // | _ => check_demo(s, d)
-        //         // }
-        //     | _ => skip_and_error(s, err("wrong number of args to givenall", r))
-        // }
         | Nonsense(_) => skip_and_no_error(s)
         }
     }
-
-// // and definition(s : t) : result(t, error) = {
-// //     let (c, ty_goal, _) = goal_tuple(s);
-// //     switch(ty_goal) {
-// //     | Arrow(_, _, Prop, Arrow(_, _, Arrow(_, xname, ty, Arrow(_, xeq, Ap(Ap(Ap(Var(eq), ty'), Var(0)), xthing), Var(2))), Var(1))) => {
-// //             let* str_ty = invert_wk(ty);
-// //             let* str_ty' = invert_wk(ty');
-// //             let* str_str_ty' = invert_wk(str_ty');
-// //             if (equiv(str_ty, str_str_ty')) { 
-// //                 let* refl = find_refl(c, eq-2, eq-2);
-// //                 let my_subdemo = Use(ElabAt(ElabHypProp(0, Obvious), xthing, Obvious), ElabAt(ElabAt(ElabHypProp(refl+2, Obvious), wk(ty), Obvious), xthing, Obvious))
-// //                 let my_demo = ElabGiven("M", Prop, PropForm, ElabGiven("h", Arrow(Weak, xname, ty, Arrow(Weak, xeq, Ap(Ap(Ap(Var(eq), ty'), Var(0)), xthing), Var(2))), Tactic(Check, []), my_subdemo));
-// //                 simplify(check_demo(s, my_demo))
-// //             } else { Error("not a definition obligation: the term type does not match the equation type: " ++ string_of_term(c, str_ty) ++ " ≠ " ++ string_of_term(c, str_str_ty')) }
-// //         }
-// //     | Arrow(_, m, Prop, Arrow(_, _, Arrow(_, _, _, Arrow(_, _, Ap(Ap(Ap(Var(_), _), Var(0)), _), Var(2))), _)) => Error("not a definition obligation: motive is not " ++ m)
-// //     | Arrow(_, m, Prop, Arrow(_, _, Arrow(_, _, _, Arrow(_, _, Ap(Ap(Ap(Var(_), _), Var(0)), _), _)), _)) => Error("not a definition obligation: inner motive is not " ++ m)
-// //     | Arrow(_, _, Prop, Arrow(_, _, Arrow(_, _, _, Arrow(_, _, Ap(Ap(Ap(Var(_), _), _), _), _)), _))  => Error("not a definition obligation: LHS of equation is not the declared object")
-// //     | Arrow(_, _, Prop, Arrow(_, _, Arrow(_, _, _, Arrow(_, _, _, _)), _)) => Error("not a definition obligation: second component is not an equation")
-// //     | _ => Error("not a definition obligation: not a construction with two components")
-// //     }
-// // }
 
 let check_demo_root(ms : PartialDerivation.state, root : judgment, d : demo, complete_range : (int, int), tidy : bool, cte : tele) : (report, tele) = {
     switch(init(ms, root)) {
