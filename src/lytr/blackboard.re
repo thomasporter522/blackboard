@@ -4,17 +4,7 @@ open Parser
 
 module BlackboardLanguage : Language = {
 
-    type context = 
-        | Term
-        | Domain
-        | Ident
-        | Default
-        | Sig
-        | Demo
-        | DemoSig
-        | Program
-
-    type form = form_of(context);
+    type form = form_of;
     
     let is_whitespace_character(c : char) = {
         (c == ' ' || c == '\n' || c == '\t')
@@ -71,54 +61,63 @@ module BlackboardLanguage : Language = {
 
     let tail = s => String.sub(s, 1, String.length(s)-1);
 
-    let rec munch_delim(s : string) : Option.t((string, string, string)) = {
-        if (s == "") None else {
-            let s0 = String.sub(s, 0, 1);
-            let s1 = tail(s);
-            switch(s0) {
-            | "" => None
-            | "_" => Some(("", "_", s1))
-            | "$" => Some(("", "$", s1))
-            | _ => switch(munch_delim(s1)) {
-                | Some((s1, s2, s3)) => Some((s0 ++ s1, s2, s3))
-                | None => None
-                }
-            }
-        }
+    // let rec munch_delim(s : string) : Option.t((string, string, string)) = {
+    //     if (s == "") None else {
+    //         let s0 = String.sub(s, 0, 1);
+    //         let s1 = tail(s);
+    //         switch(s0) {
+    //         | "" => None
+    //         | "_" => Some(("", "_", s1))
+    //         | "$" => Some(("", "$", s1))
+    //         | _ => switch(munch_delim(s1)) {
+    //             | Some((s1, s2, s3)) => Some((s0 ++ s1, s2, s3))
+    //             | None => None
+    //             }
+    //         }
+    //     }
+    // }
+
+    type continuation = 
+        | WithChild(string, continuation)
+        | WithoutChild(string, continuation)
+        | End
+
+    type delimiters = (string, continuation)
+
+    let rec delim_set_of_continuation(c) = switch(c) {
+        | WithChild(s, c)
+        | WithoutChild(s, c) => [s] @ delim_set_of_continuation(c)
+        | End => []
     }
 
-    let mixfix_form_of_string(s : string, (arity, builder)) : Option.t(form) = {
-        let (p1, s) = munch_int(s);
-        let (left_tip, s) = 
-            if(p1 == "") { (Uninterested, s) } 
-            else if (String.sub(s, 0, 2) == "?_") {
-                (Precedence(Want, Precedence(int_of_string(p1))), String.sub(s, 2, String.length(s)-2))
-            } else if (String.sub(s, 0, 1) == "_") {
-                (Precedence(Need, Precedence(int_of_string(p1))), tail(s))
-            } else failwith("ill formed language spec");
-        let rec build_middle(s : string) : (Option.t(mixfix_interior), tip) = switch(munch_delim(s)) {
-            | Some((s1, sep, s2)) => 
-                let (i, t) = build_middle(s2);
-                switch(i) {
-                | None => (Some(Just(s1)), t)
-                | Some(i) => (Some(sep == "_" ? Child(s1, i) : sep == "$" ? Secondary(s1, i) : failwith("ill formed language spec")), t)
-                }
-            | None => {
-                let (q, s') = String.sub(s, 0, 1) == "?" ? ("?", tail(s)) : ("", s);
-                let thing = switch(int_of_string_opt(s')) {
-                | Some(p2) => q == "?" ? (None, Precedence(Want, Precedence(p2))) : (None, Precedence(Need, Precedence(p2)));
-                | None => (Some(Just(s)), Uninterested)
-                };
-                thing
-            }
+    let delim_set_of_delimiters((s, c)) = [s] @ delim_set_of_continuation(c)
+
+    let mixfix_form_of_string((left_tip, d : delimiters, right_tip, builder)) : Option.t(form) = {
+        let rec next_token(i : int, c : continuation, t : token) = switch(c) {
+            | WithChild(s, _) when i == 0 => t.s == s ? AcceptWithChild : Reject
+            | WithoutChild(s, _) when i == 0 => t.s == s ? AcceptWithoutChild : Reject
+            | WithChild(_, c) => next_token(i-1, c, t)
+            | WithoutChild(_, c) => next_token(i-1, c, t)
+            | End => Reject
         };
-        let (interior, right_tip) = build_middle(s);
-        let interior = Option.get(interior);
-        Some(Mixfix({left_tip, interior: interior, right_tip, arity, builder}))
+        let rec finalize(i : int, c : continuation) = switch(c) {
+            | WithChild(_, c) when i == 0 => Needs(delim_set_of_continuation(c))
+            | WithoutChild(_, c) when i == 0 => Needs(delim_set_of_continuation(c))
+            | WithChild(_, c) => finalize(i-1, c)
+            | WithoutChild(_, c) => finalize(i-1, c)
+            | End => Ok
+        };
+        let delimiters : token_automaton = {
+            init : t => t.s == fst(d),
+            next : (ts, t) => next_token(List.length(ts), snd(d), t),
+            final : ts => finalize(List.length(ts), snd(d))
+        };
+        let delim_set = delim_set_of_delimiters(d);
+        Some({left_tip, delim_set, delimiters, right_tip, builder})
     }
 
 
-    let repeater_form_of_string(s : string, (arity, builder)) : Option.t(form) = {
+    let repeater_form_of_string(s : string, builder) : Option.t(form) = {
         let split = String.split_on_char('_', s);
         let (left_tip : tip, rest : list(string)) = switch(int_of_string_opt(List.hd(split))) {
             | Some(p1) => (Precedence(Need, Precedence(p1)), List.tl(split))
@@ -129,47 +128,53 @@ module BlackboardLanguage : Language = {
         | [d, p2] => (d, Precedence(Need, Precedence(int_of_string(p2))))
         | _ => failwith("incorrect formatting: repeater_form_of_string")
         };
-        Some(Repeater({left_tip, delim, right_tip, arity, builder}))
+        let delimiters : token_automaton = {
+            init : t => t.s == delim,
+            next : (_, t) => t.s == delim ? AcceptWithChild : Reject,
+            final : _ => Ok
+        };
+        let delim_set = [delim];
+        Some({left_tip, delimiters, right_tip, delim_set, builder})
     }
 
-    let infix_of(head, _, first, _, last, _) = {
+    let infix_of(head, first, _, last, _) = {
         let (c1, ss1) = Option.get(first);
         let (ss2, c2) = Option.get(last);
         let r = (snd(range_of_some_lc(first)), fst(range_of_some_rc(last)));
         Infix(head, r, c1, ss1, ss2, c2)
     }
 
-    let atom_of(head, _, _, _, _, r) = Atom(head,r);
+    let atom_of(head, _, _, _, r) = Atom(head,r);
 
-    let atom_form(s: string, t: atom) = (s, (_c => (Default, [], Default), atom_of(t)));
+    let atom_form(s: string, t: atom) : (tip, delimiters, tip, builder_type) = 
+        (Uninterested, (s, End), Uninterested, atom_of(t));
 
-    let prefix_form(s, sort, p) = (s ++ "_0", (_c => (Default, [], sort), 
-            (_, _, _, last, r) => {
+    let prefix_form(s, p) = (s ++ "_0", (
+            (_, _, last, r) => {
                 let (ss, rest) = Option.get(last);
                 let r' = (fst(r), fst(range_of_some_rc(last)));
                 Prefix(p, r', ss, rest)
             }));
 
-    let mixfix_form_summaries : list((string, (context => (context, list(context), context), builder_type(context)))) = 
+    let mixfix_form_summaries : list((tip, delimiters, tip, builder_type)) = 
         [
-        ("(_)", (c => (Default, [c], Default), 
-            (_, _, m, _, r) => Parens(r, List.hd(m)))),
-        ("{_}", (c => (Default, [c], Default), 
-            (_, _, m, _, r) => Braces(r, List.hd(m)))),
+        (Uninterested, ("(", WithChild(")", End)), Uninterested, (
+            (_, m, _, r) => Parens(r, List.hd(m)))),
+        (Uninterested, ("{", WithChild("}", End)), Uninterested, (
+            (_, m, _, r) => Braces(r, List.hd(m)))),
         atom_form("?", Hole),
         atom_form("prop", Prop),
         atom_form("type", Type),
         atom_form("check", Check),
-        ("11_:_10", (_c => (Ident, [], Term), infix_of(Colon))),
-        ("11_;_10", (_c => (Ident, [], Term), infix_of(Semicolon))),
-        ("11_:=_10", (_c => (Term, [], Term), infix_of(Assign))),
-        ("20_::_21", (_c => (Term, [], Term), infix_of(In))),
-        ("11_->_10", (_c => (Domain, [], Term), infix_of(Arrow))),
-        // ("11_=>_10", (_c => (Domain, [], Term), infix_of(Lambda))),
-        ("30_@_31", (_c => (Domain, [], Term), infix_of(At))),
-        prefix_form("arrowintro", Demo, ArrowIntro),
-        ("11_:_valid$by_10", (_c => (Ident, [Term, Default], Demo), 
-            (_, first, middle, last, r) => {
+        (Precedence(Need, Precedence(11)), (":", End), Precedence(Need, Precedence(10)), (infix_of(Colon))),
+        (Precedence(Need, Precedence(11)), (";", End), Precedence(Need, Precedence(10)), (infix_of(Semicolon))),
+        (Precedence(Need, Precedence(11)), (":=", End), Precedence(Need, Precedence(10)), (infix_of(Assign))),
+        (Precedence(Need, Precedence(20)), ("::", End), Precedence(Need, Precedence(21)), (infix_of(In))),
+        (Precedence(Need, Precedence(11)), ("->", End), Precedence(Need, Precedence(10)), (infix_of(Arrow))),
+        (Precedence(Need, Precedence(30)), ("@", End), Precedence(Need, Precedence(31)), (infix_of(At))),
+        prefix_form("arrowintro", ArrowIntro),
+        ("11_:_valid$by_10", (
+            (first, middle, last, r) => {
                 let (t) = switch(middle) {
                 | [t, _] => t
                 | _ => failwith("missing args")
@@ -179,8 +184,8 @@ module BlackboardLanguage : Language = {
                 let r' = (fst(r), fst(range_of_some_rc(last)));
                 ColonValid(r', x, ss1, t, ss2, d)
             })),
-        ("11_;_valid$by_10", (_c => (Ident, [Term, Default], Demo), 
-            (_, first, middle, last, r) => {
+        ("11_;_valid$by_10", (
+            (first, middle, last, r) => {
                 let (t) = switch(middle) {
                 | [t, _] => t
                 | _ => failwith("missing args")
@@ -190,8 +195,8 @@ module BlackboardLanguage : Language = {
                 let r' = (fst(r), fst(range_of_some_rc(last)));
                 SemicolonValid(r', x, ss1, t, ss2, d)
             })),
-        ("given_._0", (_c => (Default, [DemoSig], Demo), 
-            (_, _, middle, last, r) => {
+        ("given_._0", (
+            (_, middle, last, r) => {
                 let ds = switch(middle) {
                 | [ds] => ds
                 | _ => failwith("given missing args")
@@ -200,8 +205,8 @@ module BlackboardLanguage : Language = {
                 let r' = (fst(r), fst(range_of_some_rc(last)));
                 Given(r', ds, ss, rest)
             })),
-        ("witness_,_0", (_c => (Default, [Term], Demo), 
-            (_, _, middle, last, r) => {
+        ("witness_,_0", (
+            (_, middle, last, r) => {
                 let (t) = switch(middle) {
                 | [t] => t
                 | _ => failwith("missing args")
@@ -210,8 +215,8 @@ module BlackboardLanguage : Language = {
                 let r' = (fst(r), fst(range_of_some_rc(last)));
                 Witness(r', t, ss, rest)
             })),
-        ("direct_,_0", (_c => (Default, [Demo], Demo), 
-            (_, _, middle, last, r) => {
+        ("direct_,_0", (
+            (_, middle, last, r) => {
                 let (t) = switch(middle) {
                 | [t] => t
                 | _ => failwith("missing args")
@@ -220,9 +225,9 @@ module BlackboardLanguage : Language = {
                 let r' = (fst(r), fst(range_of_some_rc(last)));
                 Direct2(r', t, ss, rest)
             })),
-        prefix_form("arrowintro", Demo, Direct1),
-        ("construct_by_end_0", (_c => (Default, [Sig, Demo], Program), 
-            (_, _, middle, last, r) => {
+        prefix_form("arrowintro", Direct1),
+        ("construct_by_end_0", (
+            (_, middle, last, r) => {
                 let (sg, d) = switch(middle) {
                 | [sg, d] => (sg, d)
                 | _ => failwith("construction missing args")
@@ -231,8 +236,8 @@ module BlackboardLanguage : Language = {
                 let r' = (fst(r), fst(r) + String.length("construct"));
                 Construct(r', sg, d, ss, rest)
             })),
-        ("prove_by_end_0", (_c => (Default, [Sig, Demo], Program), 
-            (_, _, middle, last, r) => {
+        ("prove_by_end_0", (
+            (_, middle, last, r) => {
                 let (sg, d) = switch(middle) {
                 | [sg, d] => (sg, d)
                 | _ => failwith("prove missing args")
@@ -241,8 +246,8 @@ module BlackboardLanguage : Language = {
                 let r' = (fst(r), fst(r) + String.length("prove"));
                 Prove(r', sg, d, ss, rest)
             })),
-        ("assume_end_0", (_c => (Default, [Sig], Program), 
-            (_, _, middle, last, r) => {
+        ("assume_end_0", (
+            (_, middle, last, r) => {
                 let sg = switch(middle) {
                 | [sg] => sg                   
                 | _ => failwith("assumption missing args")
@@ -251,8 +256,8 @@ module BlackboardLanguage : Language = {
                 let r' = (fst(r), fst(r) + String.length("assume"));
                 Assume(r', sg, ss, rest)
             })),
-        ("claim_;_by_end_0", (_c => (Default, [Ident, Term, Demo], Demo), 
-            (_, _, middle, last, r) => {
+        ("claim_;_by_end_0", (
+            (_, middle, last, r) => {
                 let (z, p, d) = switch(middle) {
                 | [z, p, d] => (z, p, d)
                 | _ => failwith("claim missing args")
@@ -261,8 +266,8 @@ module BlackboardLanguage : Language = {
                 let r' = (fst(r), fst(r) + String.length("claim"));
                 Claim(r', z, p, d, ss, rest)
             })),
-        ("claim_by_end_0", (_c => (Default, [Term, Demo], Demo), 
-            (_, _, middle, last, r) => {
+        ("claim_by_end_0", (
+            (_, middle, last, r) => {
                 let (p, d) = switch(middle) {
                 | [p, d] => (p, d)
                 | _ => failwith("claim missing args")
@@ -271,8 +276,8 @@ module BlackboardLanguage : Language = {
                 let r' = (fst(r), fst(r) + String.length("claim"));
                 ClaimNoName(r', p, d, ss, rest)
             })),
-        ("claim_;_end_0", (_c => (Default, [Ident, Term], Demo), 
-            (_, _, middle, last, r) => {
+        ("claim_;_end_0", (
+            (_, middle, last, r) => {
                 let (z, p) = switch(middle) {
                 | [z, p] => (z, p)
                 | _ => failwith("claim missing args")
@@ -281,8 +286,8 @@ module BlackboardLanguage : Language = {
                 let r' = (fst(r), fst(r) + String.length("claim"));
                 ClaimNoBy(r', z, p, ss, rest)
             })),
-        ("claim_end_0", (_c => (Default, [Term], Demo), 
-            (_, _, middle, last, r) => {
+        ("claim_end_0", (
+            (_, middle, last, r) => {
                 let p = switch(middle) {
                 | [p] => p
                 | _ => failwith("claim missing args")
@@ -291,8 +296,8 @@ module BlackboardLanguage : Language = {
                 let r' = (fst(r), fst(r) + String.length("claim"));
                 ClaimNoNameNoBy(r', p, ss, rest)
             })),
-        ("suffices_;_by_end_0", (_c => (Default, [Ident, Term, Demo], Demo),
-            (_, _, middle, last, r) => {
+        ("suffices_;_by_end_0", (
+            (_, middle, last, r) => {
                 let (z, p, d) = switch(middle) {
                 | [z, p, d] => (z, p, d)
                 | _ => failwith("suffices missing args")
@@ -301,8 +306,8 @@ module BlackboardLanguage : Language = {
                 let r' = (fst(r), fst(r) + String.length("suffices"));
                 Suffices(r', z, p, d, ss, rest)
             })),
-        ("suffices_by_end_0", (_c => (Default, [Term, Demo], Demo), 
-            (_, _, middle, last, r) => {
+        ("suffices_by_end_0", (
+            (_, middle, last, r) => {
                 let (p, d) = switch(middle) {
                 | [p, d] => (p, d)
                 | _ => failwith("suffices missing args")
@@ -311,8 +316,8 @@ module BlackboardLanguage : Language = {
                 let r' = (fst(r), fst(r) + String.length("suffices"));
                 SufficesNoName(r', p, d, ss, rest)
             })),
-        ("suffices_;_end_0", (_c => (Default, [Ident, Term], Demo), 
-            (_, _, middle, last, r) => {
+        ("suffices_;_end_0", (
+            (_, middle, last, r) => {
                 let (z, p) = switch(middle) {
                 | [z, p] => (z, p)
                 | _ => failwith("suffices missing args")
@@ -321,8 +326,8 @@ module BlackboardLanguage : Language = {
                 let r' = (fst(r), fst(r) + String.length("suffices"));
                 SufficesNoBy(r', z, p, ss, rest)
             })),
-        ("suffices_end_0", (_c => (Default, [Term], Demo), 
-            (_, _, middle, last, r) => {
+        ("suffices_end_0", (
+            (_, middle, last, r) => {
                 let p = switch(middle) {
                 | [p] => p
                 | _ => failwith("suffices missing args")
@@ -333,8 +338,8 @@ module BlackboardLanguage : Language = {
             })),
         ];
     let repeater_form_summaries = 
-        [("5_,_6", (_c => Domain, 
-            (_, first, middle, last, _) => {
+        [("5_,_6", (
+            (first, middle, last, _) => {
                 let (c1, ss1) = Option.get(first);
                 let (ss2, c2) = Option.get(last);
                 let r = (snd(range_of_some_lc(first)), fst(range_of_some_rc(last)));
@@ -342,15 +347,15 @@ module BlackboardLanguage : Language = {
             }))];
     let ap_precs = (30, 31);
 
-    let blank_form : form = Mixfix({
+    let blank_form : form = {
         left_tip: Uninterested, 
-        interior: Just("_"), 
+        delim_set: ["_"],
+        delimiters: {init : t => t.s == "_", next : (_, _) => Reject, final : _ => Ok},
         right_tip: Uninterested, 
-        arity: _c => (Default, [], Default), 
-        builder: (_, _, _, _, r) => Atom(Meta, r)})
+        builder: (_, _, _, r) => Atom(Meta, r)}
 
     let forms : list(form) = 
-        List.map(s => Option.get(mixfix_form_of_string(fst(s), snd(s))), mixfix_form_summaries)
+        List.map(s => Option.get(mixfix_form_of_string(s)), mixfix_form_summaries)
         @ List.map(s => Option.get(repeater_form_of_string(fst(s), snd(s))), repeater_form_summaries)
         @ [blank_form]
 ;
@@ -358,13 +363,11 @@ module BlackboardLanguage : Language = {
     let white_precs : Option.t((precedence, precedence)) = 
         Some((Precedence(fst(ap_precs)), Precedence(snd(ap_precs))));
 
-    let white_arity(_c : context) : (context, context) = (Term, Term);
-    let white_builder(_c : context, lc : abstract_term, ss : list(secondary), rc : abstract_term) : abstract_term = {
+    let white_builder(lc : abstract_term, ss : list(secondary), rc : abstract_term) : abstract_term = {
         let r = (snd(whole_range(lc)), fst(whole_range(rc)));
         Ap(r, lc, ss, rc);
     }
 
-    let initial_context(): context = Program;
 }
 
 module BlackboardGrammar = GrammarOfLanguage(BlackboardLanguage);

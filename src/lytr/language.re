@@ -156,37 +156,37 @@ type tip =
     | Uninterested
 
 
-type builder_type('context) = ('context, abstract_left_child, list(abstract_span), abstract_right_child, range) => abstract_term;
+type nextity = 
+    | AcceptWithChild
+    | AcceptWithoutChild
+    | Reject
 
-type mixfix_form_of('context) = {
-    left_tip : tip,
-    interior : mixfix_interior,
-    right_tip : tip,
-    arity : 'context => ('context, list('context), 'context),
-    builder : builder_type('context) ,
+type finality = 
+    | Ok 
+    | Needs(list(string))
+
+type token_automaton = {
+    init : token => bool,
+    next : (list(token), token) => nextity,
+    final : list(token) => finality,
 }
 
-type repeater_form_of('context) = {
-    left_tip : tip,
-    delim : string,
-    right_tip : tip,
-    arity : 'context => 'context,
-    builder : builder_type('context) ,
-}
+type builder_type = (abstract_left_child, list(abstract_span), abstract_right_child, range) => abstract_term;
 
-type form_of('context) = 
-    | Mixfix(mixfix_form_of('context))
-    | Repeater(repeater_form_of('context))
+type form_of = {
+    delim_set : list(string),
+    left_tip : tip,
+    delimiters : token_automaton,
+    right_tip : tip,
+    builder : builder_type,
+}
 
 module type Language = {
-    type context;
 
-    type form = form_of(context);
+    type form = form_of;
     let is_whitespace_character : char => bool;
     let is_identifier_char : (bool, char) => bool;
     let forms: list(form);
     let white_precs : Option.t((precedence, precedence));
-    let white_arity : context => (context, context);
-    let white_builder : (context, abstract_term, list(secondary), abstract_term) => abstract_term;
-    let initial_context : unit => context;
+    let white_builder : (abstract_term, list(secondary), abstract_term) => abstract_term;
 }

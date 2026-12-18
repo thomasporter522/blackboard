@@ -109,7 +109,7 @@ module Parser = (G : Grammar) => {
     }
 
     type concrete_term = 
-        | Term(G.form, ((int, int), (int, int)), concrete_left_child, list(concrete_span), concrete_right_child)
+        | Term(G.form, list(token), ((int, int), (int, int)), concrete_left_child, list(concrete_span), concrete_right_child)
 
     and concrete_span = 
         | Empty(list(secondary), (int, int))
@@ -171,7 +171,7 @@ module Parser = (G : Grammar) => {
     let rec range_of_multiple_opt(cts : list(concrete_term)) : Option.t((int, int)) = {
         switch(cts) {
         | [] => None
-        | [Term(_, ((a, _), (_, b)), _, _, _), ...cts'] => switch(range_of_multiple_opt(cts')){
+        | [Term(_, _, ((a, _), (_, b)), _, _, _), ...cts'] => switch(range_of_multiple_opt(cts')){
             | Some((_, b')) => Some((a, b'))
             | None => Some((a, b))
             }
@@ -204,11 +204,16 @@ module Parser = (G : Grammar) => {
             (r, t.range)
     }
 
+    let rec delims_of_final_match(fm : final_match) : list(token) = switch(fm) {
+        | Head(t) => [t]
+        | Match(fm', _, t) => delims_of_final_match(fm') @ [t]
+    }
+
     let build_meld(lc : concrete_left_child, m : meld, rc : concrete_right_child) : concrete_term = {
         let (match, gs) = m;
         let inner_children = children_of_final_match(match);
         let ranges = ranges_of_final_match(fst(m));
-        Term(gs, ranges, lc, inner_children, rc)
+        Term(gs, delims_of_final_match(fst(m)), ranges, lc, inner_children, rc)
     }
 
     let rec roll_stack_term(stack : associate_stack, t : concrete_term) : associate_shelf_entry = switch(stack) {
@@ -465,10 +470,10 @@ module Parser = (G : Grammar) => {
         result
     }
 
-    let rec abstract_span(ctx : G.context, c : concrete_span) : (abstract_span, list(error))  = switch(c){
+    let rec abstract_span(c : concrete_span) : (abstract_span, list(error))  = switch(c){
         | Empty(ss, r) => (Empty(ss, r), [])
         | Multiple(cts, sss) => 
-            let recursive_call = List.map(abstract_term(ctx), cts);
+            let recursive_call = List.map(abstract_term, cts);
             let (ats, rs) = (List.map(fst, recursive_call), List.map(snd, recursive_call));
             let range = range_of_multiple(cts);
             let e : error = {
@@ -477,18 +482,17 @@ module Parser = (G : Grammar) => {
             };
             (Multiple(ats, sss, range), List.concat(rs) @ [e])
         | Single(ss1, ct, ss2) => 
-            let (at, es) =  abstract_term(ctx, ct);
+            let (at, es) =  abstract_term(ct);
             (Single(ss1, at, ss2, range_of_multiple([ct])), es)
     }
     
-    and abstract_term(ctx : G.context, c : concrete_term) : (abstract_term, list(error)) = switch(c) {
-        | Term(f, ranges, lc, cts, rc) => 
-            let (lctx, ctxs, rctx) : (G.context, list(G.context), G.context) = G.propagate_context(ctx, f);
-            let (lc', eslc) = abstract_left_child(lctx, lc);
-            let (rc', esrc) = abstract_right_child(rctx, rc);
-            let recursive_call = List.map2(abstract_span, ctxs, cts);
+    and abstract_term(c : concrete_term) : (abstract_term, list(error)) = switch(c) {
+        | Term(f, ds, ranges, lc, cts, rc) => 
+            let (lc', eslc) = abstract_left_child(lc);
+            let (rc', esrc) = abstract_right_child(rc);
+            let recursive_call = List.map(abstract_span, cts);
             let (ats', esm) = (List.map(fst, recursive_call), List.map(snd, recursive_call));
-            let (at, aesa) = G.abstract_term(ctx, f, lc', ats', rc', (fst(fst(ranges)), snd(snd(ranges))));
+            let (at, aesa) = G.abstract_term(f, ds, lc', ats', rc', (fst(fst(ranges)), snd(snd(ranges))));
             let error_of_abstraction_error(ae : G.abstraction_error): error = {
                 switch(ae.kind) {
                 | MissingLeftChild => {range: ae.range, kind: MissingLeftChild}
@@ -501,21 +505,21 @@ module Parser = (G : Grammar) => {
             (at, eslc @ List.concat(esm) @ esrc @ esa);
     }
 
-    and abstract_left_child(ctx : G.context, lc : concrete_left_child) : (abstract_left_child, list(error)) = switch(lc){
+    and abstract_left_child(lc : concrete_left_child) : (abstract_left_child, list(error)) = switch(lc){
         | None => (None, [])
         | Some((ct, secondarys)) => 
-            let (a, es) = abstract_term(ctx, ct);
+            let (a, es) = abstract_term(ct);
             (Some((a, secondarys)), es)
     }
 
-    and abstract_right_child(ctx : G.context, lc : concrete_right_child) : (abstract_right_child, list(error)) = switch(lc){
+    and abstract_right_child(lc : concrete_right_child) : (abstract_right_child, list(error)) = switch(lc){
         | None => (None, [])
         | Some((secondarys, ct)) => 
-            let (a, es) = abstract_term(ctx, ct);
+            let (a, es) = abstract_term(ct);
             (Some((secondarys, a)), es)
     }
 
-    let abstract(t : concrete_span) : (abstract_span, list(error)) = abstract_span(G.initial_context(), t)
+    let abstract(t : concrete_span) : (abstract_span, list(error)) = abstract_span(t)
 
     type parse_info = {
         errors : list(error),
