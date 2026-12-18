@@ -538,11 +538,20 @@ and given(s : t, r, dte : surface_demo_tele, d) : demo_result = {
 }
 
 and use(s : t, r : range, d : demo, dsub: surface_demo_subst) : demo_result = {
-    let (c, goal) = goal_tuple(s);
+    let (c, _) = goal_tuple(s);
     let-& used_statement = (s, infer_proven(c, d));
     let (s, used_statement) = realize(s, c, used_statement);
+    use_with_statement(s, r, d, used_statement, dsub)
+}
+
+and use_with_statement(s : t, r : range, d : demo, used_statement : tm, dsub: surface_demo_subst) : demo_result = {
+    let (c, goal) = goal_tuple(s);
     switch(used_statement) {
-    | Arrow(te, _) when entirely_implicit(te) => use(s, r, UseImplicit(r, d), dsub)
+    | Arrow(te, conclusion) when entirely_implicit(te) =>
+        let-** (su, _) = default_demo_subst(r, te); 
+        let (s, su) = realize_subst(s, c, su, te);
+        let new_statement = sub(su, conclusion);
+        use_with_statement(s, r, UseImplicit(r, d), new_statement, dsub)
     | Arrow(te, p) =>
         let-** (sub', ds) =  split_demo_subst(r, c, te, dsub);
         let (s, sub') = realize_subst(s, c, sub', te);
@@ -553,7 +562,8 @@ and use(s : t, r : range, d : demo, dsub: surface_demo_subst) : demo_result = {
                 let p = solve_meta_tm_list(sol, p);
                 let sub' = solve_meta_subst_list(sol, sub');
                 let-& s = (s, arrange(arrow_elimination(s, te, p, sub'), r));
-                check_demo(s, seqs([d,...ds]))
+                let-& s = (s, arrange(rotate(s, List.length(ds)), r));
+                check_demo(s, seqs(ds @ [d]))
             }
             | Failure =>  skip_and_error(s, err(UnificationFailure, r)) 
         }
@@ -576,7 +586,7 @@ and use_implicit(s : t, r : range, d : demo) : demo_result = {
                 let p = solve_meta_tm_list(sol, p);
                 let sub' = solve_meta_subst_list(sol, sub');
                 let-& s = (s, arrange(arrow_elimination(s, te, p, sub'), r));
-                check_demo(s, seqs([d,...ds]))
+                check_demo(s, seqs([d, ...ds]))
             }
             | Failure =>  skip_and_error(s, err(UnificationFailure, r)) 
         }
