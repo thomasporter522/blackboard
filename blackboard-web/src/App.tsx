@@ -29,23 +29,24 @@ const init_text =
 // `
 `construct 
 eq {A : type} (a : A) (b : A) : prop,
-refl ; (A : type, a : A) -> eq a a,
-subst ; (A : type, a : A, b : A) -> eq a b -> (P (x : A) : prop) -> P a -> P b
+refl ; {A : type} -> (a : A) -> eq a a,
+subst ; {A : type, a : A, b : A} -> eq a b -> (P (x : A) : prop) -> P a -> P b
 by
 given M : prop.
 given h ; 
   (eq {A : type} (a : A) (b : A) : prop,
-  refl ; (A : type, a : A) -> eq a a,
-  subst ; (A : type, a : A, b : A) -> eq a b -> (P (x : A) : prop) -> P a -> P b
+  refl ; {A : type} -> (a : A) -> eq a a,
+  subst ; {A : type, a : A, b : A} -> eq a b -> (P (x : A) : prop) -> P a -> P b
   ) -> M.
 h (eq A a b := (P (x : A) : prop) -> P a -> P b
 ,
-given (A : type, a : A).
+given {A : type}.
+given (a : A).
 given P (x : A) : prop.
 given h ; P a.
 h
 ,
-given (A : type, a : A, b : A).
+given {A : type, a : A, b : A}.
 given e ; (P (x : A) : prop) -> P a -> P b.
 e
 )
@@ -85,19 +86,19 @@ prove
 eq-sym ; (A : type, a : A, b : A, e ; eq a b) -> eq b a
 by
 given (A : type, a : A, b : A, e ; eq a b).
-subst (A := A, a := a, b := b) e (P x := eq x a) (refl (A := A, a := a))
+subst e (P x := eq x a) (refl (a := a))
 end
 prove
 eq-trans ; (A : type, a : A, b : A, c : A, e1 ; eq a b, e2 ; eq b c) -> eq a c
 by
 given (A : type, a : A, b : A, c : A, e1 ; eq a b, e2 ; eq b c).
-subst (A := A, a := b, b := c) e2 (P x := eq a x) e1
+subst e2 (P x := eq a x) e1
 end
 prove
 eq-cong ; (A B : type, f (x : A) : B, a : A, b : A, e ; eq a b) -> eq (f a) (f b)
 by
 given (A : type, B : type, f (x : A) : B, a : A, b : A, e ; eq a b).
-subst (A := A, a := a, b := b) e (P x := eq (f a) (f x)) (refl (A := B, a := f a))
+subst e (P x := eq (f a) (f x)) (refl (a := f a))
 end
 prove
 map-fusion ; (A B C : type, f : to A B, g : to B C, l : list A) ->

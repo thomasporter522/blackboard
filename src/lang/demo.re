@@ -52,6 +52,7 @@ and demo =
     | Suffices(range, name, surface_tm, demo, demo)
     | Obvious(range)
     | Use(range, demo, surface_demo_subst)
+    | UseImplicit(range, demo)
     | Tactic(range, tactic, list(demo))
     | Nonsense(range)
 
@@ -262,6 +263,7 @@ let rec range_of_demo(d : _) : range = switch(d) {
     | Claim(r, _, _, _, _)
     | Suffices(r, _, _, _, _)
     | Use(r, _, _)
+    | UseImplicit(r, _)
     | Obvious(r)
     | Tactic(r, _, _)
     | Nonsense(r)  => r
@@ -299,7 +301,19 @@ let rec split_demo_subst(r : range, c : ctx, te : tele, dsub : surface_demo_subs
             let** p' = Elab.tm_of_surface(Cons(c, args_te'), p);
             ((ConsSubst(sub, z, args, p'), ds @ [Obvious(r)]), [])
         }
-    | _ => failwith("split_demo_subst misalignment")
+    | _ => ((EmptySubst, []), [err(TooFewArgs, r)])
+    }
+};
+
+let rec default_demo_subst(r : range, te : tele) : ((subst, list(demo)), list(ranged_error)) = {
+    switch(te) {
+    | EmptyTele => ((EmptySubst, []), [])
+    | ConsP(te', _, _) => 
+        let** (sub, ds) = default_demo_subst(r, te');
+        ((sub, ds @ [Obvious(r)]), [])
+    | ConsT(_, te', _, args_te, _) => 
+        let** (sub, ds) = default_demo_subst(r, te');
+        ((ConsSubst(sub, Name("_"), subst_args_of_tele(args_te), Blank), ds @ [Obvious(r)]), [])
     }
 };
 
@@ -334,16 +348,32 @@ let rec infer_proven_primitive(c : ctx, r : range, p : primitive) : result(tm, r
 }
 
 
+let rec entirely_implicit(te : tele) : bool = switch(te) {
+    | EmptyTele => true 
+    | ConsP(_) => false
+    | ConsT(Implicit, te, _, _, _) => entirely_implicit(te)
+    | ConsT(Explicit, _, _, _, _) => false
+};  
+
 // infers the type proven by a demo in a context
 let rec infer_proven(c : ctx, d : demo) : result(tm, ranged_error) = {
     let idk = Error(err(CannotInferProven, range_of_demo(d)));
     switch(d) {
     | Primitive(r, p) => infer_proven_primitive(c, r, p)
     | Use(r, d, dsub) => 
-        let* p = infer_proven(c, d);
-        switch(p) {
+        let* used_statement = infer_proven(c, d);
+        switch(used_statement) {
+        | Arrow(te, _) when entirely_implicit(te) => infer_proven(c, Use(r, UseImplicit(r, d), dsub))
         | Arrow(te, p) => 
             let ((su, _), _) = split_demo_subst(r, c, te, dsub);
+            Ok(sub(su, p))
+        | _ => idk
+        }
+    | UseImplicit(r, d) => 
+        let* used_statement = infer_proven(c, d);
+        switch(used_statement) {
+        | Arrow(te, p) => 
+            let ((su, _), _) = default_demo_subst(r, te);
             Ok(sub(su, p))
         | _ => idk
         }
@@ -911,7 +941,17 @@ let rec check_primitive(s, r, p) = switch(p) {
     | Hyp(z) =>
         let-& i = (s, arrange(hyp_index_of_name(goal_ctx(s), z), r));
         check_primitive(s, r, ElabHyp(i));
-    | ElabHyp(i) => pure(s, hyp(s, i), r);
+    | ElabHyp(i) => {
+        let (c, p) = goal_tuple(s);
+        let-& found = (s, arrange(lookup_index_prop(c, i), r));
+        switch(unify(found, p)) {
+            | Success(sol) => {
+                let-& s = (s, arrange(solve_metas(s, sol), r));
+                pure(s, hyp(s, i), r);
+            }
+            | Failure => skip_and_error(s, err(InapplicableUse, r)) 
+        }
+    }
     | ArrowForm(ds) => 
         let-& s = (s, arrange(arrow_formation(s), r));
         check_demos(s, ds)
@@ -958,8 +998,32 @@ and use(s : t, r : range, d : demo, dsub: surface_demo_subst) : demo_result = {
     let-& used_statement = (s, infer_proven(c, d));
     let (s, used_statement) = realize(s, c, used_statement);
     switch(used_statement) {
+    | Arrow(te, _) when entirely_implicit(te) => use(s, r, UseImplicit(r, d), dsub)
     | Arrow(te, p) =>
-        let-** (sub', ds) = split_demo_subst(r, c, te, dsub);
+        let-** (sub', ds) =  split_demo_subst(r, c, te, dsub);
+        let (s, sub') = realize_subst(s, c, sub', te);
+        switch(unify(goal, sub(sub', p))) {
+            | Success(sol) => {
+                let-& s = (s, arrange(solve_metas(s, sol), r));
+                let te = solve_meta_tele_list(sol, te);
+                let p = solve_meta_tm_list(sol, p);
+                let sub' = solve_meta_subst_list(sol, sub');
+                let-& s = (s, arrange(arrow_elimination(s, te, p, sub'), r));
+                check_demo(s, seqs([d,...ds]))
+            }
+            | Failure =>  skip_and_error(s, err(UnificationFailure, r)) 
+        }
+    | _ => skip_and_error(s, err(InapplicableUse, r))
+    }
+}
+
+and use_implicit(s : t, r : range, d : demo) : demo_result = {
+    let (c, goal) = goal_tuple(s);
+    let-& used_statement = (s, infer_proven(c, d));
+    let (s, used_statement) = realize(s, c, used_statement);
+    switch(used_statement) {
+    | Arrow(te, p) =>
+        let-** (sub', ds) = default_demo_subst(r, te);
         let (s, sub') = realize_subst(s, c, sub', te);
         switch(unify(goal, sub(sub', p))) {
             | Success(sol) => {
@@ -1121,6 +1185,7 @@ and check_demo(s : t, d : demo) : demo_result =
         | Claim(r, z, p, d1, d2) => claim(s, r, z, p, d1, d2)
         | Suffices(r, z, p, d1, d2) => suffices(s, r, z, p, d1, d2)
         | Use(r, d, subst) => use(s, r, d, subst)
+        | UseImplicit(r, d) => use_implicit(s, r, d)
         | Obvious(r) => obvious(s, r)
         | Tactic(_) =>
             let s' = Result.get_ok(skip(s));

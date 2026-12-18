@@ -214,13 +214,14 @@ and elab_demo_entry_span(p : plicit, t : Language.abstract_span) : (Option.t(sur
     }
 }
 
-and elab_demo_tele(t : Language.abstract_term) : (Option.t(surface_demo_tele), list(error)) = {
+and elab_demo_tele(p : plicit, t : Language.abstract_term) : (Option.t(surface_demo_tele), list(error)) = {
     switch(t) {
-    | Parens(_, t) => elab_demo_tele_span(t);
+    | Parens(_, t) => elab_demo_tele_span(p, t);
+    | Braces(_, t) => elab_demo_tele_span(Implicit, t);
     | Commas(_, first, _, middle, _, last) => 
-        let middles = List.map(elab_demo_entry_span(Explicit), middle);
-        let (first', first_errors) = elab_demo_entry(Explicit, first);
-        let (last', last_errors) = elab_demo_entry(Explicit, last);
+        let middles = List.map(elab_demo_entry_span(p), middle);
+        let (first', first_errors) = elab_demo_entry(p, first);
+        let (last', last_errors) = elab_demo_entry(p, last);
         let middle_terms = List.map(fst, middles);
         let middle_errors = List.concat_map(snd, middles);
         let folder(a, f) = switch(f) {
@@ -230,7 +231,7 @@ and elab_demo_tele(t : Language.abstract_term) : (Option.t(surface_demo_tele), l
         let dte = List.fold_left(folder, EmptySurfaceDemoTele, [first'] @  middle_terms @ [last']);
         (Some(dte), first_errors @ middle_errors @ last_errors)
     | _ => 
-        let* x' = elab_demo_entry(Explicit, t);
+        let* x' = elab_demo_entry(p, t);
         switch(x') {
         | None => (None, [])
         | Some(t') => (Some(t'(EmptySurfaceDemoTele)), [])
@@ -238,13 +239,13 @@ and elab_demo_tele(t : Language.abstract_term) : (Option.t(surface_demo_tele), l
     }
 }
 
-and elab_demo_tele_span(t : Language.abstract_span) : (Option.t(surface_demo_tele), list(error)) = {
+and elab_demo_tele_span(p : plicit, t : Language.abstract_span) : (Option.t(surface_demo_tele), list(error)) = {
     switch(t) {
     | Empty(_, r) => (None, [err(Missing(SortTerm), r)])
-    | Single(_, t, _, _) => elab_demo_tele(t)
+    | Single(_, t, _, _) => elab_demo_tele(p, t)
     | Multiple([], _, _) => failwith("impossible")
     | Multiple([t,..._], _, r) => 
-        let* t' = elab_demo_tele(t);
+        let* t' = elab_demo_tele(p, t);
         (t', [err(Multiple, r)])
     }
 }
@@ -349,7 +350,7 @@ and elab_demo(t : Language.abstract_term) : (demo, list(error)) = {
         let demo = seqs([first'] @ middle_demos @ [last']);
         (demo, first_errors @ middle_errors @ last_errors)
     | Given(r, dte, _, d) => 
-        let* dte' = elab_demo_tele_span(dte);
+        let* dte' = elab_demo_tele_span(Explicit, dte);
         let* d' = elab_demo(d);
         switch(dte') {
         | None => (d', [])
@@ -508,7 +509,7 @@ let rec elab_program(t : Language.abstract_term) : (surface_program, list(error)
     | Atom(Hole, _) 
     | Atom(Interaction, _) => (SurfaceEmpty, [])
     | Assume(r, sg, _, p) => 
-        let (sg', es) = elab_demo_tele_span(sg);
+        let (sg', es) = elab_demo_tele_span(Explicit, sg);
         let* p' =  elab_program(p);
         switch(sg') {
         | None => (p', es)
