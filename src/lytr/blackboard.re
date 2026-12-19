@@ -109,8 +109,8 @@ module BlackboardLanguage : Language = {
         };
         let delimiters : token_automaton = {
             init : t => t.s == fst(d),
-            next : (ts, t) => next_token(List.length(ts), snd(d), t),
-            final : ts => finalize(List.length(ts), snd(d))
+            next : (ts, t) => next_token(List.length(ts)-1, snd(d), t),
+            final : ts => finalize(List.length(ts)-1, snd(d))
         };
         let delim_set = delim_set_of_delimiters(d);
         Some({left_tip, delim_set, delimiters, right_tip, builder})
@@ -137,6 +137,8 @@ module BlackboardLanguage : Language = {
         Some({left_tip, delimiters, right_tip, delim_set, builder})
     }
 
+    let need(i) = Precedence(Need, Precedence(i))
+
     let infix_of(head, first, _, last, _) = {
         let (c1, ss1) = Option.get(first);
         let (ss2, c2) = Option.get(last);
@@ -149,12 +151,13 @@ module BlackboardLanguage : Language = {
     let atom_form(s: string, t: atom) : (tip, delimiters, tip, builder_type) = 
         (Uninterested, (s, End), Uninterested, atom_of(t));
 
-    let prefix_form(s, p) = (s ++ "_0", (
+    let prefix_form(s, p) : (tip, delimiters, tip, builder_type) = (Uninterested, (s, End), Precedence(Need, Precedence(0)), (
             (_, _, last, r) => {
                 let (ss, rest) = Option.get(last);
                 let r' = (fst(r), fst(range_of_some_rc(last)));
                 Prefix(p, r', ss, rest)
             }));
+
 
     let mixfix_form_summaries : list((tip, delimiters, tip, builder_type)) = 
         [
@@ -166,14 +169,14 @@ module BlackboardLanguage : Language = {
         atom_form("prop", Prop),
         atom_form("type", Type),
         atom_form("check", Check),
-        (Precedence(Need, Precedence(11)), (":", End), Precedence(Need, Precedence(10)), (infix_of(Colon))),
-        (Precedence(Need, Precedence(11)), (";", End), Precedence(Need, Precedence(10)), (infix_of(Semicolon))),
-        (Precedence(Need, Precedence(11)), (":=", End), Precedence(Need, Precedence(10)), (infix_of(Assign))),
-        (Precedence(Need, Precedence(20)), ("::", End), Precedence(Need, Precedence(21)), (infix_of(In))),
-        (Precedence(Need, Precedence(11)), ("->", End), Precedence(Need, Precedence(10)), (infix_of(Arrow))),
-        (Precedence(Need, Precedence(30)), ("@", End), Precedence(Need, Precedence(31)), (infix_of(At))),
+        (need(11), (":", End), need(10), (infix_of(Colon))),
+        (need(11), (";", End), need(10), (infix_of(Semicolon))),
+        (need(11), (":=", End), need(10), (infix_of(Assign))),
+        (need(20), ("::", End), need(21), (infix_of(In))),
+        (need(11), ("->", End), need(10), (infix_of(Arrow))),
+        (need(30), ("@", End), need(31), (infix_of(At))),
         prefix_form("arrowintro", ArrowIntro),
-        ("11_:_valid$by_10", (
+        (need(11), (":", WithChild("valid", WithoutChild("by", End))), need(10), (
             (first, middle, last, r) => {
                 let (t) = switch(middle) {
                 | [t, _] => t
@@ -184,7 +187,7 @@ module BlackboardLanguage : Language = {
                 let r' = (fst(r), fst(range_of_some_rc(last)));
                 ColonValid(r', x, ss1, t, ss2, d)
             })),
-        ("11_;_valid$by_10", (
+        (need(11), (";", WithChild("valid", WithoutChild("by", End))), need(10), (
             (first, middle, last, r) => {
                 let (t) = switch(middle) {
                 | [t, _] => t
@@ -195,7 +198,7 @@ module BlackboardLanguage : Language = {
                 let r' = (fst(r), fst(range_of_some_rc(last)));
                 SemicolonValid(r', x, ss1, t, ss2, d)
             })),
-        ("given_._0", (
+        (Uninterested, ("given", WithChild(".", End)), need(0), (
             (_, middle, last, r) => {
                 let ds = switch(middle) {
                 | [ds] => ds
@@ -205,7 +208,7 @@ module BlackboardLanguage : Language = {
                 let r' = (fst(r), fst(range_of_some_rc(last)));
                 Given(r', ds, ss, rest)
             })),
-        ("witness_,_0", (
+        (Uninterested, ("witness", WithChild(",", End)), need(0), (
             (_, middle, last, r) => {
                 let (t) = switch(middle) {
                 | [t] => t
@@ -215,7 +218,7 @@ module BlackboardLanguage : Language = {
                 let r' = (fst(r), fst(range_of_some_rc(last)));
                 Witness(r', t, ss, rest)
             })),
-        ("direct_,_0", (
+        (Uninterested, ("direct", WithChild(",", End)), need(0), (
             (_, middle, last, r) => {
                 let (t) = switch(middle) {
                 | [t] => t
@@ -226,7 +229,7 @@ module BlackboardLanguage : Language = {
                 Direct2(r', t, ss, rest)
             })),
         prefix_form("arrowintro", Direct1),
-        ("construct_by_end_0", (
+        (Uninterested, ("construct", WithChild("by", WithChild("end", End))), need(0), (
             (_, middle, last, r) => {
                 let (sg, d) = switch(middle) {
                 | [sg, d] => (sg, d)
@@ -236,7 +239,7 @@ module BlackboardLanguage : Language = {
                 let r' = (fst(r), fst(r) + String.length("construct"));
                 Construct(r', sg, d, ss, rest)
             })),
-        ("prove_by_end_0", (
+        (Uninterested, ("prove", WithChild("by", WithChild("end", End))), need(0), (
             (_, middle, last, r) => {
                 let (sg, d) = switch(middle) {
                 | [sg, d] => (sg, d)
@@ -246,7 +249,7 @@ module BlackboardLanguage : Language = {
                 let r' = (fst(r), fst(r) + String.length("prove"));
                 Prove(r', sg, d, ss, rest)
             })),
-        ("assume_end_0", (
+        (Uninterested, ("assume", WithChild("end", End)), need(0), (
             (_, middle, last, r) => {
                 let sg = switch(middle) {
                 | [sg] => sg                   
@@ -256,7 +259,7 @@ module BlackboardLanguage : Language = {
                 let r' = (fst(r), fst(r) + String.length("assume"));
                 Assume(r', sg, ss, rest)
             })),
-        ("claim_;_by_end_0", (
+        (Uninterested, ("claim", WithChild(";", WithChild("by", WithChild("end", End)))), need(0), (
             (_, middle, last, r) => {
                 let (z, p, d) = switch(middle) {
                 | [z, p, d] => (z, p, d)
@@ -266,7 +269,7 @@ module BlackboardLanguage : Language = {
                 let r' = (fst(r), fst(r) + String.length("claim"));
                 Claim(r', z, p, d, ss, rest)
             })),
-        ("claim_by_end_0", (
+        (Uninterested, ("claim", WithChild("by", WithChild("end", End))), need(0), (
             (_, middle, last, r) => {
                 let (p, d) = switch(middle) {
                 | [p, d] => (p, d)
@@ -276,7 +279,7 @@ module BlackboardLanguage : Language = {
                 let r' = (fst(r), fst(r) + String.length("claim"));
                 ClaimNoName(r', p, d, ss, rest)
             })),
-        ("claim_;_end_0", (
+        (Uninterested, ("claim", WithChild(";", WithChild("end", End))), need(0), (
             (_, middle, last, r) => {
                 let (z, p) = switch(middle) {
                 | [z, p] => (z, p)
@@ -286,7 +289,7 @@ module BlackboardLanguage : Language = {
                 let r' = (fst(r), fst(r) + String.length("claim"));
                 ClaimNoBy(r', z, p, ss, rest)
             })),
-        ("claim_end_0", (
+        (Uninterested, ("claim", WithChild("end", End)), need(0), (
             (_, middle, last, r) => {
                 let p = switch(middle) {
                 | [p] => p
@@ -296,7 +299,7 @@ module BlackboardLanguage : Language = {
                 let r' = (fst(r), fst(r) + String.length("claim"));
                 ClaimNoNameNoBy(r', p, ss, rest)
             })),
-        ("suffices_;_by_end_0", (
+        (Uninterested, ("suffices", WithChild(";", WithChild("by", WithChild("end", End)))), need(0), (
             (_, middle, last, r) => {
                 let (z, p, d) = switch(middle) {
                 | [z, p, d] => (z, p, d)
@@ -306,7 +309,7 @@ module BlackboardLanguage : Language = {
                 let r' = (fst(r), fst(r) + String.length("suffices"));
                 Suffices(r', z, p, d, ss, rest)
             })),
-        ("suffices_by_end_0", (
+        (Uninterested, ("suffices", WithChild("by", WithChild("end", End))), need(0), (
             (_, middle, last, r) => {
                 let (p, d) = switch(middle) {
                 | [p, d] => (p, d)
@@ -316,7 +319,7 @@ module BlackboardLanguage : Language = {
                 let r' = (fst(r), fst(r) + String.length("suffices"));
                 SufficesNoName(r', p, d, ss, rest)
             })),
-        ("suffices_;_end_0", (
+        (Uninterested, ("suffices", WithChild(";", WithChild("end", End))), need(0), (
             (_, middle, last, r) => {
                 let (z, p) = switch(middle) {
                 | [z, p] => (z, p)
@@ -326,7 +329,7 @@ module BlackboardLanguage : Language = {
                 let r' = (fst(r), fst(r) + String.length("suffices"));
                 SufficesNoBy(r', z, p, ss, rest)
             })),
-        ("suffices_end_0", (
+        (Uninterested, ("suffices", WithChild("end", End)), need(0), (
             (_, middle, last, r) => {
                 let p = switch(middle) {
                 | [p] => p

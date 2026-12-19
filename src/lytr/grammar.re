@@ -176,9 +176,9 @@ module GrammarOfLanguage = (L : Language) : Grammar => {
         }
     }
 
-    let needs_inner_children(f : form, ds,  i : int) : bool = switch(f) {
-        | Mixfix(mf) => needs_inner_children_mixfix(mf, [], ds, i)
-        | Ident(_) | White => failwith("impossible: needs_inner_children")
+    let needs_inner_children(f : form, ds,  i : int) : bool = switch(f, ds) {
+        | (Mixfix(mf), [d, ... ds]) => needs_inner_children_mixfix(mf, [d], ds, i)
+        | _ => failwith("impossible: needs_inner_children")
     }
 
     let abstract_term(f : form, ds : list(token), lc : abstract_left_child, ats : list(abstract_span), rc : abstract_right_child, range: (int, int)) : (abstract_term, list(abstraction_error)) = {
