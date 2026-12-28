@@ -79,10 +79,14 @@ and string_of_tele_p(lp, rp, z, c, p) = {
 and wrap_tele_p(z, c, p) =
     "(" ++ string_of_tele_p(0, 0, z, c, p) ++ ")"
 
+and string_of_args(c, te) : string = {
+    String.concat(" ", List.map(s => "(" ++ s ++ ")", strings_of_tele(c, te)))
+}
+
 and string_of_tele_t(lp: int, rp : int, z, te1, c, ty) = {
     if (String.sub(z, 0, 1) == "%") { "" } else 
     if(lp >= fst(colon_prec) || rp >= snd(colon_prec)) { wrap_tele_t(z, te1, c, ty) } else
-    z ++ (te1 == EmptyTele ? "" : " ") ++ string_of_tele(snd(ap_prec), fst(colon_prec), Cons(c, te1), te1) ++ " : " ++ prec_string_of_term(snd(colon_prec), rp, Cons(c, te1), ty)
+    z ++ (te1 == EmptyTele ? "" : " ") ++ string_of_args(Cons(c, te1), te1) ++ " : " ++ prec_string_of_term(snd(colon_prec), rp, Cons(c, te1), ty)
 }
 
 and wrap_tele_t(z, te1, c, ty) =
@@ -128,7 +132,7 @@ and string_of_subst(c : ctx, s : subst) : string = switch(s) {
         ++ string_of_sub(z, c, args, t)
 }
 
-let rec strings_of_tele(c : ctx, te : tele) : list(string) = switch(te) {
+and strings_of_tele(c : ctx, te : tele) : list(string) = switch(te) {
     | EmptyTele => []
     | ConsP(te', Name(z), p) => strings_of_tele(c, te') @ [string_of_tele_p(0, 0, z, c, p)]
     | ConsT(_, te', Name(z), te1, ty) => strings_of_tele(c, te') @ [string_of_tele_t(0, 0, z, te1, c, ty)]

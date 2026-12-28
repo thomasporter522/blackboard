@@ -101,8 +101,8 @@ module BlackboardLanguage : Language = {
             | End => Reject
         };
         let rec finalize(i : int, c : continuation) = switch(c) {
-            | WithChild(_, c) when i == 0 => Needs(delim_set_of_continuation(c))
-            | WithoutChild(_, c) when i == 0 => Needs(delim_set_of_continuation(c))
+            | WithChild(_, _) when i == 0 => Needs(delim_set_of_continuation(c))
+            | WithoutChild(_, _) when i == 0 => Needs(delim_set_of_continuation(c))
             | WithChild(_, c) => finalize(i-1, c)
             | WithoutChild(_, c) => finalize(i-1, c)
             | End => Ok

@@ -197,24 +197,36 @@ let rec split_demo_tele(c : ctx, dte : demo_tele) : (tele, list(demo)) = switch(
         (ConsT(p, te', z, args', t), ds1 @ ds2 @ [d])
 };
 
-let rec split_demo_subst(r : range, c : ctx, te : tele, dsub : surface_demo_subst) : ((subst, list(demo)), list(ranged_error)) = {
+let rec split_demo_subst(r : range, c : ctx, te : tele, dsub : surface_demo_subst) : (Option.t((subst, list(demo))), list(ranged_error)) = {
     switch(te, dsub) {
-    | (EmptyTele, EmptySurfaceDemoSubst) => ((EmptySubst, []), [])
+    | (EmptyTele, EmptySurfaceDemoSubst) => (Some((EmptySubst, [])), [])
     | (ConsP(te', _, _), ConsSurfaceDemoD(dsub', d)) => 
-        let** (sub, ds) = split_demo_subst(r, c, te', dsub');
-        ((sub, ds @ [d]), [])
+        let** rc = split_demo_subst(r, c, te', dsub');
+        let split = {
+            let*o (sub, ds) = rc;
+            Some((sub, ds @ [d]))
+        };
+        (split, [])
     | (ConsT(Implicit, te', _, args_te, _), dsub) => 
-        let** (sub, ds) = split_demo_subst(r, c, te', dsub);
-        ((ConsSubst(sub, Name("_"), subst_args_of_tele(args_te), Blank), ds @ [Obvious(r)]), [])
+        let** rc = split_demo_subst(r, c, te', dsub);
+        let split = {
+            let*o (sub, ds) = rc;
+            Some((ConsSubst(sub, Name("_"), subst_args_of_tele(args_te), Blank), ds @ [Obvious(r)]))
+        };
+        (split, [])
     | (ConsT(Explicit, te', _, args_te, _), ConsSurfaceDemoS(r, dsub', z, sargs, p)) =>
-        let** (sub, ds) = split_demo_subst(r, c, te', dsub');
+        let** rc = split_demo_subst(r, c, te', dsub');
         switch(rename_tele_with_subst_args(args_te, sargs)) {
-        | Error(_) => failwith("split_demo_subst misalignment")
+        | Error(e) => (None, [err(e, r)])
         | Ok((args_te', args)) => 
             let** p' = Elab.tm_of_surface(Cons(c, args_te'), p);
-            ((ConsSubst(sub, z, args, p'), ds @ [Obvious(r)]), [])
+            let split = {
+                let*o (sub, ds) = rc;
+                Some((ConsSubst(sub, z, args, p'), ds @ [Obvious(r)]))
+            };
+            (split, [])
         }
-    | _ => ((EmptySubst, []), [err(TooFewArgs, r)])
+    | _ => (None, [err(TooFewArgs, r)])
     }
 };
 
@@ -278,8 +290,10 @@ let rec infer_proven(c : ctx, d : demo) : result(tm, ranged_error) = {
         switch(used_statement) {
         | Arrow(te, _) when entirely_implicit(te) => infer_proven(c, Use(r, UseImplicit(r, d), dsub))
         | Arrow(te, p) => 
-            let ((su, _), _) = split_demo_subst(r, c, te, dsub);
-            Ok(sub(su, p))
+            switch(split_demo_subst(r, c, te, dsub)) {
+            | (Some((su, _)), _) => Ok(sub(su, p))
+            | (None, _) => idk
+            }
         | _ => idk
         }
     | UseImplicit(r, d) => 
@@ -553,19 +567,24 @@ and use_with_statement(s : t, r : range, d : demo, used_statement : tm, dsub: su
         let new_statement = sub(su, conclusion);
         use_with_statement(s, r, UseImplicit(r, d), new_statement, dsub)
     | Arrow(te, p) =>
-        let-** (sub', ds) =  split_demo_subst(r, c, te, dsub);
-        let (s, sub') = realize_subst(s, c, sub', te);
-        switch(unify(goal, sub(sub', p))) {
-            | Success(sol) => {
-                let-& s = (s, arrange(solve_metas(s, sol), r));
-                let te = solve_meta_tele_list(sol, te);
-                let p = solve_meta_tm_list(sol, p);
-                let sub' = solve_meta_subst_list(sol, sub');
-                let-& s = (s, arrange(arrow_elimination(s, te, p, sub'), r));
-                let-& s = (s, arrange(rotate(s, List.length(ds)), r));
-                check_demo(s, seqs(ds @ [d]))
+        let-** split = split_demo_subst(r, c, te, dsub);
+        switch(split) {
+        | None => skip_and_no_error(s)
+        | Some((sub', ds)) => {
+            let (s, sub') = realize_subst(s, c, sub', te);
+            switch(unify(goal, sub(sub', p))) {
+                | Success(sol) => {
+                    let-& s = (s, arrange(solve_metas(s, sol), r));
+                    let te = solve_meta_tele_list(sol, te);
+                    let p = solve_meta_tm_list(sol, p);
+                    let sub' = solve_meta_subst_list(sol, sub');
+                    let-& s = (s, arrange(arrow_elimination(s, te, p, sub'), r));
+                    let-& s = (s, arrange(rotate(s, List.length(ds)), r));
+                    check_demo(s, seqs(ds @ [d]))
+                }
+                | Failure => skip_and_error(s, err(UnificationFailure, r)) 
             }
-            | Failure =>  skip_and_error(s, err(UnificationFailure, r)) 
+            }
         }
     | _ => skip_and_error(s, err(InapplicableUse, r))
     }

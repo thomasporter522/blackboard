@@ -28,109 +28,26 @@ const init_text =
 // ?
 // `
 `construct 
-eq {A : type} (a : A) (b : A) : prop,
-refl ; {A : type} -> (a : A) -> eq a a,
-subst ; {A : type, a : A, b : A} -> eq a b -> (P (x : A) : prop) -> P a -> P b
-by
-given M : prop.
-given h ; 
-  (eq {A : type} (a : A) (b : A) : prop,
-  refl ; {A : type} -> (a : A) -> eq a a,
-  subst ; {A : type, a : A, b : A} -> eq a b -> (P (x : A) : prop) -> P a -> P b
-  ) -> M.
-h (eq A a b := (P (x : A) : prop) -> P a -> P b
-,
-given {A : type}.
-given (a : A).
-given P (x : A) : prop.
-given h ; P a.
-h
-,
-given {A : type, a : A, b : A}.
-given e ; (P (x : A) : prop) -> P a -> P b.
-e
-)
-end
-prove
-eq-sym ; {A : type, a : A, b : A} -> eq a b -> eq b a
-by
-given {A : type, a : A, b : A}.
-given (e ; eq a b).
-subst e (P x := eq x a) (refl (a := a))
-end
-prove
-eq-trans ; {A : type, a : A, b : A, c : A} -> (e1 ; eq a b, e2 ; eq b c) -> eq a c
-by
-given {A : type, a : A, b : A, c : A}.
-given (e1 ; eq a b, e2 ; eq b c).
-subst e2 (P x := eq a x) e1
-end
-prove
-eq-cong ; {A B : type, a : A, b : A} -> (f (x : A) : B, e ; eq a b) -> eq (f a) (f b)
-by
-given {A B : type, a : A, b : A}. 
-given (f (x : A) : B, e ; eq a b).
-subst e (P x := eq (f a) (f x)) (refl (a := f a))
-end
-assume
-to (A B : type) : type,
-lam (A B : type) (body (a : A) : B) : to A B,
-ap {A B : type} (f : to A B) (a : A) : B
-end
-assume 
-list (A : type) : type,
-nil (A : type) : list A,
-cons {A : type} (hd : A) (tl : list A) : list A,
-fold (A M : type) (nilto : M) (consto (hd : A) (rc : M) : M) 
-  : to (list A) M,
-ind ; {A : type} ->
-  (
-    P (l : list A) : prop, 
-    nilcase ; P (nil A), 
-    conscase ; (hd : A) -> (tl : list A) -> P tl -> P (cons hd tl)
-  ) -> 
-  (l : list A) -> P l
+and (p1 p2 : prop) : prop,
+andi ; (p1 p2 : prop) -> p1 -> p2 -> and p1 p2,
+ande ; (p1 p2 p : prop) -> and p1 p2 -> (p1 -> p2 -> p) -> p
+by 
+given M : prop. 
+given h ; (and (p1 : prop) (p2 : prop) : prop, andi ; (p1 : prop, p2 : prop) -> p1 -> p2 -> and p1 p2, ande ; (p1 : prop, p2 : prop, p : prop) -> and p1 p2 -> (p1 -> p2 -> p) -> p) -> M.
+h (and p1 p2 := (p : prop) -> (p1 -> p2 -> p) -> p
+  ,
+  given p1 p2 : prop.
+  given h1 ; p1.
+  given h2 ; p2.
+  given p : prop.
+  given h ; p1 -> p2 -> p.
+  h h1 h2
+  , 
+  given p1 : prop, p2 : prop, p : prop.
+  given h ; (p : prop) -> (p1 -> p2 -> p) -> p.
+  h (p := p)
+  )
 end 
-assume 
-compose {A B C : type} (f : to A B) (g : to B C) : to A C,
-compose-eq ; {A B C : type} -> (f : to A B) -> (g : to B C) -> (a : A) ->
-  eq (ap (compose f g) a) (ap g (ap f a))
-end
-assume 
-map {A B : type} (f : to A B) (l : list A) : list B,
-map-nil ; {A B : type} -> (f : to A B) -> 
-  eq (map f (nil A)) (nil B),
-map-cons ; {A B : type} -> (f : to A B) -> (hd : A) -> (tl : list A) -> 
-  eq (map f (cons hd tl)) (cons (ap f hd) (map f tl))
-end 
-prove
-map-fusion ; (A B C : type, f : to A B, g : to B C, l : list A) ->
-  eq (map g (map f l)) (map (compose f g) l)
-by
-given (A : type, B : type, C : type, f : to A B, g : to B C, l : list A).
-ind (
-  P l := eq (map g (map f l)) (map (compose f g) l),
-  eq-trans (
-    eq-trans (
-      eq-cong (f x := map g x, map-nil (f := f)),
-      map-nil (f := g)),
-    eq-sym (map-nil (f := compose f g))),
-  given hd : A.
-  given tl : list A.
-  given ih ; eq (map g (map f tl)) (map (compose f g) tl).
-  eq-trans (
-    eq-cong (f x := map g x,
-      map-cons (f := f) (hd := hd) (tl := tl)),
-    eq-trans (
-      map-cons (f := g) (hd := ap f hd) (tl := map f tl),
-      eq-trans (
-        eq-cong (f x := cons (ap g (ap f hd)) x, ih),
-        eq-sym (
-          eq-trans (
-            map-cons (f := compose f g) (hd := hd) (tl := tl),
-            eq-cong (f x := cons x (map (compose f g) tl),
-              compose-eq (f := f) (g := g) (a := hd)))))))) (l := l)
-end
 ?
 `
 
