@@ -37,7 +37,7 @@ given h ; and p1 p2.
 ande h (
 given h1 ; p1.
 given h2 ; p2.
-andi h2 h1
+andi h2 ?
 )
 end
 ?

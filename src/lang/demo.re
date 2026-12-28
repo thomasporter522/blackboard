@@ -281,27 +281,32 @@ let rec entirely_implicit(te : tele) : bool = switch(te) {
 };  
 
 // infers the type proven by a demo in a context
-let rec infer_proven(c : ctx, d : demo) : result(tm, ranged_error) = {
+let rec infer_proven(s : t, c : ctx, d : demo) : result((t, tm), ranged_error) = {
     let idk = Error(err(CannotInferProven, range_of_demo(d)));
+    let astate(s, r) = switch(r) {
+    | Ok(a) => Ok((s, a))
+    | Error(e) => Error(e)
+    };
     switch(d) {
-    | Primitive(r, p) => infer_proven_primitive(c, r, p)
+    | Primitive(r, p) => astate(s, infer_proven_primitive(c, r, p))
     | Use(r, d, dsub) => 
-        let* used_statement = infer_proven(c, d);
+        let* (s, used_statement) = infer_proven(s, c, d);
         switch(used_statement) {
-        | Arrow(te, _) when entirely_implicit(te) => infer_proven(c, Use(r, UseImplicit(r, d), dsub))
+        | Arrow(te, _) when entirely_implicit(te) => infer_proven(s, c, Use(r, UseImplicit(r, d), dsub))
         | Arrow(te, p) => 
             switch(split_demo_subst(r, c, te, dsub)) {
-            | (Some((su, _)), _) => Ok(sub(su, p))
+            | (Some((su, _)), _) => Ok((s, sub(su, p)))
             | (None, _) => idk
             }
         | _ => idk
         }
     | UseImplicit(r, d) => 
-        let* used_statement = infer_proven(c, d);
+        let* (s, used_statement) = infer_proven(s, c, d);
         switch(used_statement) {
         | Arrow(te, p) => 
             let ((su, _), _) = default_demo_subst(r, te);
-            Ok(sub(su, p))
+            let (s, su) = realize_subst(s, c, su, te);
+            Ok((s, sub(su, p)))
         | _ => idk
         }
     | _ => idk
@@ -553,7 +558,7 @@ and given(s : t, r, dte : surface_demo_tele, d) : demo_result = {
 
 and use(s : t, r : range, d : demo, dsub: surface_demo_subst) : demo_result = {
     let (c, _) = goal_tuple(s);
-    let-& used_statement = (s, infer_proven(c, d));
+    let-& (s, used_statement) = (s, infer_proven(s, c, d));
     let (s, used_statement) = realize(s, c, used_statement);
     use_with_statement(s, r, d, used_statement, dsub)
 }
@@ -592,7 +597,7 @@ and use_with_statement(s : t, r : range, d : demo, used_statement : tm, dsub: su
 
 and use_implicit(s : t, r : range, d : demo) : demo_result = {
     let (c, goal) = goal_tuple(s);
-    let-& used_statement = (s, infer_proven(c, d));
+    let-& (s, used_statement) = (s, infer_proven(s, c, d));
     let (s, used_statement) = realize(s, c, used_statement);
     switch(used_statement) {
     | Arrow(te, p) =>
