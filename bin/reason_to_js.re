@@ -1,4 +1,6 @@
 open Js_of_ocaml
+open Lang.Demo
+open Kernel.Term
 
 type jsarray('a) = Js.t(Js.js_array('a));
 
@@ -42,10 +44,20 @@ type parse_result = Js.t({.
     goals : Js.readonly_prop(jsarray(goal))
 });
 
-let js_parser(s : string, cursor_position : int) : parse_result = {
+let parse_prefix(prefix_string : string) = {
+    let (li, pi, a) = Lytr.Blackboard.parse(prefix_string, 0);
+    if(li.lex_errors != [] || pi.errors != []) failwith("prefix has errors");
+    let (sp, elab_errors) =  Lytr.Elab.elab(a);
+    if(elab_errors != []) failwith("prefix has errors");
+    let (pp, c) = Lang.Check.check_surface_program(~c = Empty, sp);
+    if(List.exists(r => r.errors != [], pp)) failwith("prefix has errors");
+    c
+}
+
+let js_parser(s : string, cursor_position : int, c : ctx) : parse_result = {
     let (li, pi, a) = Lytr.Blackboard.parse(s, cursor_position);
     let (sp, elab_errors) =  Lytr.Elab.elab(a);
-    let pp = Lang.Check.check_surface_program(sp);
+    let (pp, _) = Lang.Check.check_surface_program(~c = c, sp);
     let f1(x : (int, int)) : Js.t(Js.js_array(Js.number_t)) = {
         let(a, b) = x;
         let l = [Js.int32(Int32.of_int(a)), Js.int32(Int32.of_int(b))];
@@ -190,6 +202,7 @@ let js_dia_opt_puter(s : Dialex.Example.mystate) : (string, Dialex.Example.mysta
 let () = {
     Js.export("lex_test", js_lexer);
     Js.export("parse_test", js_parser);
+    Js.export("parse_prefix", parse_prefix)
     Js.export("dia_test_init", js_dia_init);
     Js.export("dia_test_case", js_dia_case);
     Js.export("dia_opt_player", js_dia_opt_player);

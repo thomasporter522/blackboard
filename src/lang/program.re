@@ -36,25 +36,28 @@ let goal_of_surface_signature(c : ctx, te : list(surface_tele_entry)) : tm = {
 
 type program_check_report = list(report);
 
-let rec check_program (c : ctx, p : program) : program_check_report = {
+let rec check_program (c : ctx, p : program) : (program_check_report, ctx) = {
     switch(p) {
-    | Empty => []
+    | Empty => ([], c)
     | Assume(r, tidy, te, ds, p) =>
         let (ms, te) = PartialDerivation.init_tele(Cons(c, te), te);
         let goal = In(Arrow(ConsT(Explicit, EmptyTele, Name("%M"), EmptyTele, Prop), Arrow(wkn_tele(1, te), var(1,0))), Prop);
         let (block, cte) = check_demo_root(ms, J(c, goal), seqs([Primitive(r, ArrowForm([Obvious(r), Primitive(r, ArrowForm(ds))])), Obvious(r)]), r, tidy, te);
-        [block,... check_program(Cons(c, cte), p)]
+        let (blocks, c') = check_program(Cons(c, cte), p);
+        ([block,... blocks], c')
     | Construct(r, tidy, te, d, p) =>
         let (ms, te) = PartialDerivation.init_tele(Cons(c, te), te);
         let m_prop = ConsT(Explicit, EmptyTele, Name("M"), EmptyTele, Prop);
         let portal = ConsP(EmptyTele, Name("_"), Arrow(wkn_tele(1, wkn_tele(1, te)), var(2, 0)));
         let goal = Arrow(m_prop, Arrow(portal, var(1, 0)))
         let (block, cte) = check_demo_root(ms, J(c, goal), d, r, tidy, te);
-        [block,... check_program(Cons(c, cte), p)]
+        let (blocks, c') = check_program(Cons(c, cte), p);
+        ([block,... blocks], c')
     | Prove(r, tidy, z, goal, d, p) => 
         let (ms, goal) = PartialDerivation.init_tm(c, goal);
         let (block, cte) = check_demo_root(ms, J(c, goal), d, r, tidy, ConsP(EmptyTele, z, wk(goal)));
-        [block,... check_program(Cons(c, cte), p)]
+        let (blocks, c') = check_program(Cons(c, cte), p);
+        ([block,... blocks], c')
     }
 }
 
