@@ -15,29 +15,12 @@ import { linter } from "@codemirror/lint";
 import './App.css'
 import Markdown from 'react-markdown'
 
-import prefix_string from "./bblib/and.bb?raw"
+import prefix_string from "./bblib/and.bb?raw";
+import init_text from "./start.bb?raw";
 
 import { blackboardTheme } from "./CodeTheme.tsx"
 
 const lock_size = 1;
-
-const init_text = 
-// `assume 
-// eq {A : type} (a : A) (b : A) : prop,
-// refl ; {A : type} -> (a : A) -> eq a a,
-// subst ; {A : type, a : A, b : A} -> eq -> (P (x : A) : prop) -> P a -> P b
-// end
-// ?
-// `
-`prove
-thm ; (p1 p2 : prop) -> and p1 p2 -> and p2 p1
-by 
-given p1 p2 : prop.
-given h ; and p1 p2.
-ande h ?
-end
-?
-`
 
 function dia_test_init() { return globalThis.dia_test_init() }
 
