@@ -777,6 +777,8 @@ let check_demo_root(ms : PartialDerivation.state, root : judgment, d : demo, com
         }, cte)
     | Ok(initial) => 
         let (s, r) = check_demo(initial, d);
+        let f(goal : judgment) = apply_solution_judgment(s, goal);
+        let r = {...r, open_goals: List.map(((goal, r)) => (f(goal), r), r.open_goals)};
         let cte = apply_solution_tele(s, cte);
         let cte = derealize_metas_tele(cte);
         let r' = verify(s, root) ? r : {...r, errors: r.errors @ [{

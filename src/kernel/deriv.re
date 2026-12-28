@@ -27,6 +27,7 @@ module PartialDerivation : {
     let solve_meta : (t, meta, tm) => result(t, error)
     let solve_metas : (t, list((meta, tm))) => result(t, error)
     let apply_solution_tele : (t, tele) => tele
+    let apply_solution_judgment : (t, judgment) => judgment
 
     let weaken : (t, tm) => result(t, error);
     let cut : (t, name, tm) => result(t, error);
@@ -201,6 +202,7 @@ module PartialDerivation : {
     }
 
     let apply_solution_tele(s : t, te : tele) : tele = solve_meta_tele(s.solved_metas, te)
+    let apply_solution_judgment(s : t, j : judgment) : judgment = solve_meta_judgment(s.solved_metas, j)
 
     let metas_refine (s : t, f : judgment => result((list(judgment), metastate), error)) : result(t, error) = {
         switch(s.focused) {
