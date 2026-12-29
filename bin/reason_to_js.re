@@ -114,9 +114,9 @@ type dia_option_case =
     | PlayerTurn 
     | PuterTurn;
 
-let js_dia_init() = Dialex.Example.myinit(); 
+let js_dia_init() = Dialex.Prof.myinit(); 
 
-let js_dia_case(s : Dialex.Example.mystate) : int = {
+let js_dia_case(s : Dialex.Prof.mystate) : int = {
     switch(Dialex.Dialogue.options(s)) {
     | End => dia_option_case_to_enum(End)
     | PlayerTurn(_) => dia_option_case_to_enum(PlayerTurn)
@@ -124,8 +124,8 @@ let js_dia_case(s : Dialex.Example.mystate) : int = {
     }
 }
 
-let js_dia_opt_player(s : Dialex.Example.mystate) : jsarray(jsarray(Js.t(Js.js_string))) = {
-    let js_opt((o, _) : (Dialex.Dialogue.text, Dialex.Example.mystate)) : Js.t(Js.js_string) = switch(o) {
+let js_dia_opt_player(s : Dialex.Prof.mystate) : jsarray(jsarray(Js.t(Js.js_string))) = {
+    let js_opt((o, _) : (Dialex.Dialogue.text, Dialex.Prof.mystate)) : Js.t(Js.js_string) = switch(o) {
         | S(s) => Js.string(s) 
     };
     switch( Dialex.Dialogue.options(s)) {
@@ -138,21 +138,21 @@ let js_dia_opt_player(s : Dialex.Example.mystate) : jsarray(jsarray(Js.t(Js.js_s
 }
 
 type select_type = Js.t({. 
-    state:  Js.readonly_prop(Dialex.Example.mystate), 
+    state:  Js.readonly_prop(Dialex.Prof.mystate), 
     choice : Js.readonly_prop(int),
 });
 
 type hidden_select_type = Js.t({. 
-    state:  Js.readonly_prop(Dialex.Example.mystate), 
+    state:  Js.readonly_prop(Dialex.Prof.mystate), 
     choice : Js.readonly_prop(Js.t(Js.js_string)),
 });
 
 type enaction_type = Js.t({. 
-    state:  Js.readonly_prop(Dialex.Example.mystate), 
+    state:  Js.readonly_prop(Dialex.Prof.mystate), 
     signal : Js.readonly_prop(Js.t(Js.js_string)),
 });
 
-let js_dia_opt_player_select(s : select_type) : Dialex.Example.mystate = {
+let js_dia_opt_player_select(s : select_type) : Dialex.Prof.mystate = {
     switch(Dialex.Dialogue.options(s##.state)) {
     | PlayerTurn(options, _) => 
         let (_, s') = List.nth(options, s##.choice);
@@ -172,7 +172,7 @@ let js_dia_opt_player_can_select_hidden(s : hidden_select_type) : Js.t(bool) = {
     }
 }
 
-let js_dia_opt_player_select_hidden(s : hidden_select_type) : Dialex.Example.mystate = {
+let js_dia_opt_player_select_hidden(s : hidden_select_type) : Dialex.Prof.mystate = {
     switch(Dialex.Dialogue.options(s##.state)) {
     | PlayerTurn(_, options) => 
         switch(List.find_index(x => fst(x) == Dialex.Dialogue.S(Js.to_string(s##.choice)), options)) {
@@ -184,14 +184,14 @@ let js_dia_opt_player_select_hidden(s : hidden_select_type) : Dialex.Example.mys
     }
 }
 
-let js_dia_enact(s : enaction_type) : Dialex.Example.mystate = {
+let js_dia_enact(s : enaction_type) : Dialex.Prof.mystate = {
     switch(Js.to_string(s##.signal)) {
-    | "solved" => Dialex.Dialogue.enact(s##.state, s => {count: s.count, solved: true})
+    | "solved" => Dialex.Dialogue.enact(s##.state, s => {solved: true})
     | _ => s##.state
     }
 }
 
-let js_dia_opt_puter(s : Dialex.Example.mystate) : (string, Dialex.Example.mystate) = {
+let js_dia_opt_puter(s : Dialex.Prof.mystate) : (string, Dialex.Prof.mystate) = {
     switch( Dialex.Dialogue.options(s)) {
     | PuterTurn(S(t), s') => (t, s')
     | _ => failwith("wrong dialogue case")
