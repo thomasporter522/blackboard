@@ -48,18 +48,18 @@ module BlackboardLanguage : Language = {
     //     Some(Mixfix({left_tip, interior, right_tip, arity, head}))
     // }
 
-    let rec munch_int(s : string) : (string, string) = {
-        let s0 = String.sub(s, 0, 1);
-        switch(int_of_string_opt(s0)) {
-        | Some(_) => 
-            let (s1, s2) = munch_int(String.sub(s, 1, String.length(s)-1));
-            (s0 ++ s1, s2)
-        | None => 
-            ("", s)
-        }
-    }
+    // let rec munch_int(s : string) : (string, string) = {
+    //     let s0 = String.sub(s, 0, 1);
+    //     switch(int_of_string_opt(s0)) {
+    //     | Some(_) => 
+    //         let (s1, s2) = munch_int(String.sub(s, 1, String.length(s)-1));
+    //         (s0 ++ s1, s2)
+    //     | None => 
+    //         ("", s)
+    //     }
+    // }
 
-    let tail = s => String.sub(s, 1, String.length(s)-1);
+    // let tail = s => String.sub(s, 1, String.length(s)-1);
 
     // let rec munch_delim(s : string) : Option.t((string, string, string)) = {
     //     if (s == "") None else {
@@ -169,6 +169,7 @@ module BlackboardLanguage : Language = {
         atom_form("prop", Prop),
         atom_form("type", Type),
         atom_form("check", Check),
+        (need(30), ("&", End), need(31), (infix_of(And))),
         (need(11), (":", End), need(10), (infix_of(Colon))),
         (need(11), (";", End), need(10), (infix_of(Semicolon))),
         (need(11), (":=", End), need(10), (infix_of(Assign))),

@@ -53,6 +53,13 @@ let rec tm_of_surface (c : ctx, t : surface_tm) : (tm, list(ranged_error)) = swi
             }
         | Error(_) => (Nonsense, [err(FreeVar(z), r)])
         }
+    | SurfaceLevelAp(r, l, s) => 
+        let (te, _ty, i) = Result.get_ok(lookup_level_term(c, l));
+        let** su = subst_of_surface(c, r, s, te);
+        switch(su) {
+        | None => (Nonsense, [])
+        | Some(su) => (Ap(i, su), [])
+        }
     | SurfaceMeta(_) => (Blank, [])
     | SurfaceNonsense => (Nonsense, []);
 }

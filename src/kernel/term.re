@@ -8,6 +8,7 @@ type range = (int, int)
 
 type hyp_index = HypIndex(int, int)
 type term_index = Index(int, int)
+type term_level = Level(int, int) // first int counts from the root of the context, not the leaf
 
 type surface_subst_args = 
     | EmptySurfaceSubstArgs 
@@ -30,6 +31,7 @@ and surface_tm =
     | SurfaceIn(surface_tm, surface_tm)
     | SurfaceArrow(list(surface_tele_entry), surface_tm)
     | SurfaceAp(range, name, list(surface_subst_entry))
+    | SurfaceLevelAp(range, term_level, list(surface_subst_entry))
     | SurfaceMeta(range)
     | SurfaceNonsense;
 
@@ -92,7 +94,7 @@ let rec idx(c : ctx, x : int) : full_subst = switch(c) {
     | Cons(c, te) => ConsFullSubst(idx(c, x+1), idxy(te, x, 0))
 }
 
-let rec id(c : ctx) : full_subst = idx(c, 0)
+let id(c : ctx) : full_subst = idx(c, 0)
 
 let rec tele_length(te : tele) : int = switch(te) {
     | EmptyTele => 0 
@@ -516,6 +518,30 @@ let rec lookup_index_term(c : ctx, Index(x, y) : term_index) : result((tele, tm)
         let* (te, t) = lookup_index_term(c', Index(x-1, y));
         Ok((wkn_tele(1, te), wkn(1, t)))
     | _ => Error(IndexScope)
+    }
+}
+
+let rec length_of_ctx(c) = switch(c) {
+    | Empty => 0 
+    | Cons(c, _) => 1 + length_of_ctx(c)
+}
+
+let rec lookup_level_term(~c_length : option(int) = None, c : ctx, Level(x, y) : term_level) : result((tele, tm, term_index), error) = {
+    switch(c_length) {
+    | None => 
+        let c_length = length_of_ctx(c);
+        lookup_level_term(~c_length = Some(c_length), c, Level(x, y));
+    | Some(c_length) => 
+        switch(c) {
+        | Cons(_, te) when x+1 == c_length => {
+            let* (te, t) = lookup_index_term_tele(te, y);
+            Ok((te, t, Index(0, y)))
+        }
+        | Cons(c', _) when x+1 < c_length => 
+            let* (te, t, Index(x, y)) = lookup_level_term(~c_length = Some(c_length - 1), c', Level(x, y));
+            Ok((wkn_tele(1, te), wkn(1, t), Index(x+1, y)))
+        | _ => Error(IndexScope)
+        }
     }
 }
 

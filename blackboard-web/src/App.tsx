@@ -14,13 +14,11 @@ import type {Diagnostic} from "@codemirror/lint";
 import { linter } from "@codemirror/lint";
 import './App.css'
 import Markdown from 'react-markdown'
+import LevelScreen from './LevelScreen.tsx'
 
-import prefix_string from "./bblib/and.bb?raw";
-import init_text from "./start.bb?raw";
+// import prefix_string from "./bblib/and.bb?raw";
 
 import { blackboardTheme } from "./CodeTheme.tsx"
-
-const lock_size = 1;
 
 function dia_test_init() { return globalThis.dia_test_init() }
 
@@ -42,8 +40,6 @@ function parse_test(s, cursor_position, c) { return globalThis.parse_test(s, cur
 
 function parse_prefix(s) { return globalThis.parse_prefix(s) }
 
-const prefix = parse_prefix(prefix_string);
-
 type error = {
     message: string, 
     range: number[],
@@ -56,9 +52,9 @@ type goal = {
     range: number[],
 };
 
-function print(s) {
-  console.log(s)
-}
+// function print(s) {
+//   console.log(s)
+// }
 
 type parse_info = {
   cursor_position : number;
@@ -72,9 +68,19 @@ type parse_info = {
   goals : goal[];
 }
 
+const level = new URLSearchParams(location.search).get("level");
+const info_path = "./levels/" + level + "/info.json"
+const info_modules = import.meta.glob("./levels/*/info.json", {eager : true, import : "default"})
+const info = info_modules[info_path]
+const prefix_path = "./levels/prefixes/"+info["prefix"]
+const prefix_modules = import.meta.glob("./levels/prefixes/*", {eager : true, query : "?raw", import : "default"})
+const prefix = prefix_modules[prefix_path]
+const ctx = level == null ? null : parse_prefix(prefix)
+const lock_size = info["lock"];
+
 function process(state : EditorState) : parse_info {
   let cursor_position = state.selection.ranges[0].from;
-  let parse_result = parse_test(state.doc.toString(), cursor_position, prefix);
+  let parse_result = parse_test(state.doc.toString(), cursor_position, ctx);
   return {
     cursor_position : cursor_position,
     runes : parse_result.runes,
@@ -88,15 +94,17 @@ function process(state : EditorState) : parse_info {
   }
 }
 
-const parseInfoField = StateField.define<parse_info>({
-  create(state) {
-    return process(state)
-  },
 
-  update(pi, tr) {
-    return (tr.docChanged || tr.selection) ? process(tr.state) : pi
-  },
-})
+const parseInfoField =
+  StateField.define<parse_info>({
+    create(state) {
+      return process(state)
+    },
+
+    update(pi, tr) {
+      return (tr.docChanged || tr.selection) ? process(tr.state) : pi
+    },
+  })
 
 
 function decorateDelims(state : EditorState) {
@@ -240,10 +248,17 @@ function extensions(diaState, setDiaState) {
   ];
 }
 
+const start_modules = import.meta.glob("./levels/*/start.bb", {eager : true, query : "?raw", import : "default"})
 
-function MainCodeblock(setInfo, setDiaState, extensions) {
+function init_text(level : string) {
+  const path = "./levels/" + level + "/start.bb"
+  return start_modules[path]
+}
+
+
+function MainCodeblock(level, setInfo, setDiaState, extensions) {
   return <div className='mainBlock'><CodeMirror
-      value={init_text}
+      value={init_text(level)}
       height="650px"
       theme={blackboardTheme}
       extensions={extensions}
@@ -316,12 +331,12 @@ function DialogueBox(puterMessage, diaButtons) {
   return <div className='diabox'> <div className='puterMessage'><Markdown>{puterMessage}</Markdown></div> <div className='diaButtons'> {diaButtons} </div> </div>;
 }
 
-function App() {
+function BoardScreen(level : string) : React.JSX.Element {
   const [diaState, setDiaState] = useState(dia_test_init)
   const [puterMessage, setPuterMessage] = useState("")
   const [diaButtons, setDiaButtons] = useState(<></>)
   const [info, setInfo] = useState<parse_info>(null);
-  const block = MainCodeblock(setInfo, setDiaState, extensions(diaState, setDiaState));
+  const block = MainCodeblock(level, setInfo, setDiaState, extensions(diaState, setDiaState));
   const dialogue = DialogueBox(puterMessage, diaButtons);
   const infobar = InfoBar(info);
   
@@ -345,6 +360,12 @@ function App() {
     </div>
     </>
   )
+}
+
+
+function App() : React.JSX.Element { 
+  if(level == null) return LevelScreen() 
+  return BoardScreen(level)
 }
 
 export default App
