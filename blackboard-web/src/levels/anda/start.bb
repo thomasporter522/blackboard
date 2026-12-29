@@ -1,5 +1,5 @@
 prove
-thm ; (p1 p2 p3 : prop) -> p1 & (p2 & p3) -> (p1 & p2) & p3
+and-associative ; (p1 p2 p3 : prop) -> p1 & (p2 & p3) -> (p1 & p2) & p3
 by
 ?
 end

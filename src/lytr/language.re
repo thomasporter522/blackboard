@@ -27,6 +27,7 @@ type infix =
     | Arrow 
     | At
     | And
+    | Or
 
 type atom = 
     | Hole 

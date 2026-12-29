@@ -69,14 +69,14 @@ type parse_info = {
 }
 
 const level = new URLSearchParams(location.search).get("level");
-const info_path = "./levels/" + level + "/info.json"
-const info_modules = import.meta.glob("./levels/*/info.json", {eager : true, import : "default"})
-const info = info_modules[info_path]
-const prefix_path = "./levels/prefixes/"+info["prefix"]
-const prefix_modules = import.meta.glob("./levels/prefixes/*", {eager : true, query : "?raw", import : "default"})
-const prefix = prefix_modules[prefix_path]
+const info_path = level == null ? null :"./levels/" + level + "/info.json"
+const info_modules = level == null ? null : import.meta.glob("./levels/*/info.json", {eager : true, import : "default"})
+const info = level == null ? null :info_modules[info_path]
+const prefix_path = level == null ? null :"./levels/prefixes/"+info["prefix"]
+const prefix_modules = level == null ? null :import.meta.glob("./levels/prefixes/*", {eager : true, query : "?raw", import : "default"})
+const prefix = level == null ? null :prefix_modules[prefix_path]
 const ctx = level == null ? null : parse_prefix(prefix)
-const lock_size = info["lock"];
+const lock_size = level == null ? null :info["lock"];
 
 function process(state : EditorState) : parse_info {
   let cursor_position = state.selection.ranges[0].from;
@@ -242,10 +242,8 @@ function extensions(diaState, setDiaState) {
   victoryExtension,
   delimiterExtension,
   completionExtension,
-  lockDecoExtension,
-  lockLines,
-  Prec.highest(insertCompletionExtension),
-  ];
+  ...(lock_size == 0 ? [] : [lockDecoExtension, lockLines]),
+  Prec.highest(insertCompletionExtension)];
 }
 
 const start_modules = import.meta.glob("./levels/*/start.bb", {eager : true, query : "?raw", import : "default"})

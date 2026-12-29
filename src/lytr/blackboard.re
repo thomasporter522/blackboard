@@ -170,6 +170,7 @@ module BlackboardLanguage : Language = {
         atom_form("type", Type),
         atom_form("check", Check),
         (need(30), ("&", End), need(31), (infix_of(And))),
+        (need(28), ("|", End), need(29), (infix_of(Or))),
         (need(11), (":", End), need(10), (infix_of(Colon))),
         (need(11), (";", End), need(10), (infix_of(Semicolon))),
         (need(11), (":=", End), need(10), (infix_of(Assign))),

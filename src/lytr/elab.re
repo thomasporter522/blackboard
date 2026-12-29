@@ -115,6 +115,10 @@ and elab_term(t : Language.abstract_term) : (Term.surface_tm, list(error)) = {
         let* t1' = elab_term(t1);
         let* t2' = elab_term(t2);
         (Term.SurfaceLevelAp(r, Level(0, 0), [SurfaceSubstEntry(Name("_"), EmptySurfaceSubstArgs, t1'), SurfaceSubstEntry(Name("_"), EmptySurfaceSubstArgs, t2')]), [])
+    | Infix(Or, r, t1, _, _, t2) => 
+        let* t1' = elab_term(t1);
+        let* t2' = elab_term(t2);
+        (Term.SurfaceLevelAp(r, Level(1, 0), [SurfaceSubstEntry(Name("_"), EmptySurfaceSubstArgs, t1'), SurfaceSubstEntry(Name("_"), EmptySurfaceSubstArgs, t2')]), [])
     | Braces(_)
     | Atom(Hole,_) 
     | Atom(Interaction,_) 

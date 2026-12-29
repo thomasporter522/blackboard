@@ -511,7 +511,7 @@ let rec check_primitive(s, r, p) = switch(p) {
                 let-& s = (s, arrange(solve_metas(s, sol), r));
                 pure(s, hyp(s, i), r);
             }
-            | Failure => skip_and_error(s, err(InapplicableUse, r)) 
+            | Failure => skip_and_error(s, err(InconsistentHyp(c, found, p), r)) 
         }
     }
     | ArrowForm(ds) => 
