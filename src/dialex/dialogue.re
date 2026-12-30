@@ -8,6 +8,7 @@ type dialogue('state) =
     | PlayerSays(text)
     | PuterSays(text)
     | PlayerSaysEnv(text)
+    | PuterSaysEnv(text)
     | PuterSaysSmart('state => text)
     | Check('state => bool, dialogue('state))
     | Do('state => 'state, dialogue('state))
@@ -29,6 +30,7 @@ type dialogue_state('state) = ('state, dialogue('state), stack('state))
 type state_option('state) = 
     | PlayerTurn(list((text, dialogue_state('state))), list((text, dialogue_state('state))))
     | PuterTurn(text, dialogue_state('state))
+    | PuterTurnEnv(text, dialogue_state('state))
     | End
 
 
@@ -48,6 +50,11 @@ let combine(par : bool, s1 :  state_option('state), s2 :  state_option('state)) 
     | (End, s2) => s2
     | (PlayerTurn(_), PuterTurn(_)) => par ? s2 : failwith("DIALOGUE ERROR: TURN CONFLICT")
     | (PuterTurn(_), PlayerTurn(_)) => par ? s1 : failwith("DIALOGUE ERROR: TURN CONFLICT")
+    | (PlayerTurn(_), PuterTurnEnv(_)) => par ? s2 : failwith("DIALOGUE ERROR: TURN CONFLICT")
+    | (PuterTurnEnv(_), PlayerTurn(_)) => par ? s1 : failwith("DIALOGUE ERROR: TURN CONFLICT")
+    | (PuterTurnEnv(_), PuterTurnEnv(_)) => failwith("DIALOGUE ERROR: BRANCHING NPC DIALOGUE")
+    | (PuterTurn(_), PuterTurnEnv(_)) => failwith("DIALOGUE ERROR: BRANCHING NPC DIALOGUE")
+    | (PuterTurnEnv(_), PuterTurn(_)) => failwith("DIALOGUE ERROR: BRANCHING NPC DIALOGUE")
     | (PuterTurn(_), PuterTurn(_)) => failwith("DIALOGUE ERROR: BRANCHING NPC DIALOGUE")
     | (PlayerTurn(l1, l2), PlayerTurn(l3, l4)) => PlayerTurn(l1 @ l3, l2 @ l4)
 }
@@ -76,6 +83,7 @@ let rec options((s, d, k) : dialogue_state('state)) : state_option('state) = swi
     | PlayerSays(t) => PlayerTurn([(t, proceed(s, k))], [])
     | PuterSays(t) => PuterTurn(t, proceed(s, k))
     | PlayerSaysEnv(t) => PlayerTurn([], [(t, proceed(s, k))])
+    | PuterSaysEnv(t) => PuterTurnEnv(t, proceed(s, k))
     | PuterSaysSmart(f) => PuterTurn(f(s), proceed(s, k))
     | Check(pre, d) => pre(s) ? options((s, d, k)) : End
     | Do(act, d) => options((act(s), d, k))

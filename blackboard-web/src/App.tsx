@@ -20,7 +20,7 @@ import LevelScreen from './LevelScreen.tsx'
 
 import { blackboardTheme } from "./CodeTheme.tsx"
 
-function dia_test_init() { return globalThis.dia_test_init() }
+function dia_test_init(level) { return globalThis.dia_test_init(level) }
 
 function dia_test_case(s) { return globalThis.dia_test_case(s) }
 
@@ -316,11 +316,18 @@ function updateDialogue(diaState, setDiaState, setPuterMessage, setDiaButtons) {
   if(diaCase == 0) { setPuterMessage("DONE."); setDiaButtons(<></>); }
   if(diaCase == 1) { setDiaButtons(OptionBox(diaState, setDiaState))};
   if(diaCase == 2) {
-    const [_, message, newDiaState] = dia_opt_puter(diaState);
-    setPuterMessage(message);
-    const newDiaCase = dia_test_case(newDiaState);
-    if(newDiaCase == 1) { setDiaState(newDiaState); }
-    else { setDiaButtons(NextOptionBox(newDiaState, setDiaState))};
+    const [_, code_message, newDiaState] = dia_opt_puter(diaState);
+    const code = code_message.slice(0, 3);
+    const message = code_message.slice(3);
+    if(code == "SAY") {
+      setPuterMessage(message);
+      const newDiaCase = dia_test_case(newDiaState);
+      if(newDiaCase == 1) { setDiaState(newDiaState); }
+      else { setDiaButtons(NextOptionBox(newDiaState, setDiaState))};
+    } else {
+      location.href='?level='+message;
+      setDiaState(newDiaState);
+    }
   }
   if(diaCase > 2) throw new Error("IMPOSSIBLE DIA CASE");
 }
@@ -330,7 +337,7 @@ function DialogueBox(puterMessage, diaButtons) {
 }
 
 function BoardScreen(level : string) : React.JSX.Element {
-  const [diaState, setDiaState] = useState(dia_test_init)
+  const [diaState, setDiaState] = useState(dia_test_init(level))
   const [puterMessage, setPuterMessage] = useState("")
   const [diaButtons, setDiaButtons] = useState(<></>)
   const [info, setInfo] = useState<parse_info>(null);

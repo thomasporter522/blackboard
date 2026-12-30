@@ -526,6 +526,14 @@ let rec length_of_ctx(c) = switch(c) {
     | Cons(c, _) => 1 + length_of_ctx(c)
 }
 
+
+// removes the beginning of c2 of the same size as c1
+let rec trim_ctx(c1 : list(string), c2 : list(string)) : list(string) = switch(c1, c2) {
+    | ([], c2) => c2
+    | (_, []) => []
+    | ([_, ...t1], [_, ...t2]) => trim_ctx(t1, t2)
+}
+
 let rec lookup_level_term(~c_length : option(int) = None, c : ctx, Level(x, y) : term_level) : result((tele, tm, term_index), error) = {
     switch(c_length) {
     | None => 

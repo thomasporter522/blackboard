@@ -78,10 +78,11 @@ let js_parser(s : string, cursor_position : int, c : ctx) : parse_result = {
     }];
     let f3(x : list(string)) : list(Js.t(Js.js_string)) = List.map(s => Js.string(s), x);
     let f5(r : (Kernel.Term.judgment, (int, int))) : goal = {
-        let (cs, g) = Kernel.Print.strings_of_judgment(fst(r));
+        let J(gc, g) = fst(r);
+        let (cs, g) = Kernel.Print.strings_of_judgment(J(gc, g));
         [%js {as _; 
             val statement = Js.string(g); 
-            val context = Js.array(Array.of_list(List.map(Js.string, cs)));
+            val context = Js.array(Array.of_list(List.map(Js.string, trim_ctx(Kernel.Print.strings_of_ctx(c), cs))));
             val range = f1(snd(r)); 
         }]
     };
@@ -114,13 +115,14 @@ type dia_option_case =
     | PlayerTurn 
     | PuterTurn;
 
-let js_dia_init() = Dialex.Prof.myinit(); 
+let js_dia_init(level : Js.t(Js.js_string)) = Dialex.Prof.myinit(Js.to_string(level)); 
 
 let js_dia_case(s : Dialex.Prof.mystate) : int = {
     switch(Dialex.Dialogue.options(s)) {
     | End => dia_option_case_to_enum(End)
     | PlayerTurn(_) => dia_option_case_to_enum(PlayerTurn)
     | PuterTurn(_) => dia_option_case_to_enum(PuterTurn)
+    | PuterTurnEnv(_) => dia_option_case_to_enum(PuterTurn)
     }
 }
 
@@ -180,20 +182,22 @@ let js_dia_opt_player_select_hidden(s : hidden_select_type) : Dialex.Prof.mystat
         | Some(n) => snd(List.nth(options, n))
         }
     | PuterTurn(_) => print_endline("It's the computer's turn."); s##.state
+    | PuterTurnEnv(_) => print_endline("It's the computer's turn."); s##.state
     | End => print_endline("It's the end."); s##.state
     }
 }
 
 let js_dia_enact(s : enaction_type) : Dialex.Prof.mystate = {
     switch(Js.to_string(s##.signal)) {
-    | "solved" => Dialex.Dialogue.enact(s##.state, s => {solved: true})
+    | "solved" => Dialex.Dialogue.enact(s##.state, _s => {solved: true})
     | _ => s##.state
     }
 }
 
 let js_dia_opt_puter(s : Dialex.Prof.mystate) : (string, Dialex.Prof.mystate) = {
     switch( Dialex.Dialogue.options(s)) {
-    | PuterTurn(S(t), s') => (t, s')
+    | PuterTurn(S(t), s') => ("SAY" ++ t, s')
+    | PuterTurnEnv(S(t), s') => ("ENV" ++ t, s')
     | _ => failwith("wrong dialogue case")
     }
 }

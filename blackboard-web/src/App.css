@@ -125,8 +125,8 @@ body {
   flex: 4;
   display: flex;
   flex-direction: column;
-  max-width: 60%;
-  min-width: 60%;
+  max-width: 50%;
+  min-width: 50%;
 }
 .rightSection {
   padding: 10px;
