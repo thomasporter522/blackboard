@@ -332,8 +332,8 @@ function updateDialogue(diaState, setDiaState, setPuterMessage, setDiaButtons) {
   if(diaCase > 2) throw new Error("IMPOSSIBLE DIA CASE");
 }
 
-function DialogueBox(puterMessage, diaButtons) {
-  return <div className='diabox'> <div className='puterMessage'><Markdown>{puterMessage}</Markdown></div> <div className='diaButtons'> {diaButtons} </div> </div>;
+function DialogueBox(puterMessage : string, diaButtons) {
+  return <div className='diabox'> <div className='puterMessage' dangerouslySetInnerHTML={{__html : puterMessage}}></div> <div className='diaButtons'> {diaButtons} </div> </div>;
 }
 
 function BoardScreen(level : string) : React.JSX.Element {

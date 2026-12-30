@@ -184,6 +184,7 @@ let rec string_of_message(e : error) : string = switch(e) {
     // arity
     | TooFewArgs => "Too few arguments provided"
     | TooManyArgs => "Too many arguments provided"
+    | MoreThanZeroArgs => "This should not have an argument. Is an operator missing on the right?"
     | TooFewParams => "Too few parameters provided to an argument"
     | TooManyParams => "Too many parameters provided to an argument"
     | MetaStackMisalignment => "Metavariable context mismatch"

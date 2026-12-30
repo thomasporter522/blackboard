@@ -85,18 +85,18 @@ and tele_of_surface (c : ctx, te : list(surface_tele_entry)) : (tele, list(range
 and subst_of_surface(c : ctx, r : range, s : list(surface_subst_entry), te : tele) : (Option.t(subst), list(ranged_error)) = 
     subst_of_surface_rev(c, r, List.rev(s), te)
 
-and subst_of_surface_rev(c : ctx, r : range, s : list(surface_subst_entry), te : tele) : (Option.t(subst), list(ranged_error)) = switch(te, s) {
+and subst_of_surface_rev(~root : bool = true, c : ctx, r : range, s : list(surface_subst_entry), te : tele) : (Option.t(subst), list(ranged_error)) = switch(te, s) {
     | (EmptyTele, []) => (Some(EmptySubst), [])
-    | (ConsP(te', _, _), s) => subst_of_surface_rev(c, r, s, te')
+    | (ConsP(te', _, _), s) => subst_of_surface_rev(~root = false, c, r, s, te')
     | (ConsT(Implicit, te', _, args_te, _), s) => 
-        let** s' = subst_of_surface_rev(c, r, s, te');
+        let** s' = subst_of_surface_rev(~root = false, c, r, s, te');
         let s3 = {
             let*o s2 = s';
             Some(ConsSubst(s2, Name("_"), subst_args_of_tele(args_te), Blank))
         };
         (s3, [])
     | (ConsT(Explicit, te', _, args_te, _), [SurfaceSubstEntry(z, args, t), ... s']) => 
-        let** s'' = subst_of_surface_rev(c, r, s', te');
+        let** s'' = subst_of_surface_rev(~root = false, c, r, s', te');
         switch(rename_tele_with_subst_args(args_te, args)) {
         | Error(e) => (None, [err(e, r)])
         | Ok((args_te', args)) => 
@@ -107,6 +107,6 @@ and subst_of_surface_rev(c : ctx, r : range, s : list(surface_subst_entry), te :
             };
             (s4, [])
         }
-    | (EmptyTele, _) => (None, [err(TooManyArgs, r)])
+    | (EmptyTele, _) => (None, [err(root ? MoreThanZeroArgs : TooManyArgs, r)])
     | (_, []) => (None, [err(TooFewArgs, r)])
 }

@@ -375,6 +375,7 @@ type error =
     // arity
     | TooFewArgs // an Ap has fewer children than it should
     | TooManyArgs
+    | MoreThanZeroArgs // too many args, when there should be zero args
     | TooFewParams // the LHS of a substitution entry has fewer named parameters than it should
     | TooManyParams
     | MetaStackMisalignment // the substitution stored on a meta is not aligned with its current and original context
@@ -811,15 +812,15 @@ and arity_check_tele(c : ctx, te : tele, ms : MetaMap.t(ctx)) : list(error) = sw
     | ConsT(_, te1, _, te2, t) => arity_check_tele(c, te1, ms) @ arity_check_tele(Cons(c, te2), te2, ms) @ arity_check(Cons(c, te2), t, ms)
 }
 
-and arity_check_subst(c : ctx, s : subst, te : tele, ms : MetaMap.t(ctx)) : list(error) = switch(s, te) {
+and arity_check_subst(~root : bool = true, c : ctx, s : subst, te : tele, ms : MetaMap.t(ctx)) : list(error) = switch(s, te) {
     | (EmptySubst, EmptyTele) => [] 
-    | (s, ConsP(te', _, _)) => arity_check_subst(c, s, te', ms)
+    | (s, ConsP(te', _, _)) => arity_check_subst(~root = false, c, s, te', ms)
     | (ConsSubst(s', _, args, t), ConsT(_, te', _, args_tele, _)) => 
         arity_check(Cons(c, args_tele), t, ms) @
         arity_check_relation_args(args_tele, args) @
-        arity_check_subst(c, s', te', ms)
+        arity_check_subst(~root = false, c, s', te', ms)
     | (EmptySubst, _) => [TooFewArgs]
-    | (_, EmptyTele) => [TooManyArgs]
+    | (_, EmptyTele) => [root ? MoreThanZeroArgs : TooManyArgs]
 }
 
 and arity_check_full_subst(c : ctx, fs : full_subst, c_original : ctx, mcs : MetaMap.t(ctx)) : list(error) = switch(fs, c_original) {
