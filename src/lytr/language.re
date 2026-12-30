@@ -26,6 +26,7 @@ type infix =
     | In 
     | Arrow 
     | At
+    | Eq
     | And
     | Or
 
